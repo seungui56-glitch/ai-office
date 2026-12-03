@@ -160,3 +160,5 @@ dialog .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top
 .codebox{display:flex;align-items:center;gap:10px;margin:8px 0;padding:10px 12px;background:#fff5f8;border:2px dashed #ffb3c6;border-radius:12px}.codebox b{font:700 20px/1 ui-monospace,Consolas,monospace;letter-spacing:1px;user-select:all}
 
 #devreq{display:grid;gap:8px}#devreq:empty{display:none}.pairtag{font:700 18px/1.4 ui-monospace,Consolas,monospace;color:#d6336c;min-height:1.4em}.devlist{display:grid;gap:4px;margin-top:8px;font-size:13px}.devlist div{display:flex;gap:8px;align-items:center}.devlist .mini{margin-left:auto}
+
+.head{transform:translate(-50%,-100%)!important;background:rgba(255,255,255,.92);border:1.5px solid var(--line);border-radius:5px;padding:.05em .45em;font-size:max(.66em,7.5px);line-height:1.3;text-align:center;max-width:max(17cqw,84px);overflow:hidden;text-overflow:ellipsis;z-index:1}.head b{font-weight:700}.head i{display:block;font-style:normal;color:#7a6470;overflow:hidden;text-overflow:ellipsis}.head.busy{background:#eaf7ff;border-color:#4a90c2}.head.busy i{color:#1c6ea4}

@@ -9,7 +9,8 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 const shell = (k, v) => { try { if (window.officeShell && officeShell[k]) officeShell[k](v || ''); else if (window.AndroidOffice && AndroidOffice[k]) AndroidOffice[k](v || ''); } catch {} };
 let token = store.get('token') || '', state = null, es = null, lastFeedId = null, settingsDrawn = false, showOld = false, knownDec = null;
 const pctMode = () => state.usage && state.usage.unit === 'pct';
-const fmtU = n => pctMode() ? (Math.round((n || 0) * 10) / 10) + '%' : fmt(n);
+// 사용량은 언제나 %로 보여 준다 (Claude 계정 연동이 안 될 때는 예비 한도 대비 %)
+const fmtU = n => (Math.round((pctMode() ? (n || 0) : (n || 0) / ((state.settings.dailyBudget || 1)) * 100) * 10) / 10) + '%';
 // 알림음 (Web Audio · 파일 없음)
 let onboardShown = false, full = null, cur = store.get('company') || '';
 // 지금 보고 있는 회사의 직원·업무·보고만 골라 화면 상태로 쓴다
@@ -86,7 +87,7 @@ function showLogin() {
   };
   ask(); pairTimer = setInterval(ask, 2500);
 }
-$('#usePw').onclick = () => { $('#pairBox').hidden = true; $('#pwBox').hidden = false; $('#pw').focus(); };
+$('#usePw').onclick = () => { clearInterval(pairTimer); $('#pairBox').hidden = true; $('#pwBox').hidden = false; $('#pw').focus(); };
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#loginErr').textContent = '';
   try { const j = await api('POST', '/api/login', { password: $('#pw').value }); token = j.token; store.set('token', token); start(); }
@@ -133,7 +134,7 @@ function render() {
   Office.setState(state); renderCompanies();
   const bar = $('#hdUsageBar'); let pct;
   if (pctMode()) { const r = state.usage.real; pct = r.fiveHour.pct; $('#hdUsageTxt').textContent = `Claude 5시간 ${Math.round(pct)}% · 주간 ${Math.round(r.week.pct)}% (상한 ${state.settings.realCap}%)`; pct = pct / state.settings.realCap * 100; }
-  else { const used = full.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `${full.companies.length > 1 ? '전체 ' : ''}오늘 사용량 ${Math.round(pct)}% (${fmt(used)} / ${fmt(total)})`; }
+  else { const used = full.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `${full.companies.length > 1 ? '전체 ' : ''}오늘 사용량 약 ${Math.round(pct)}%`; }
   pct = Math.min(100, pct);
   $('#hdDay').textContent = state.day;
   bar.style.width = pct + '%'; bar.className = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : '';
@@ -157,7 +158,7 @@ function taskCard(t) {
   const rv = t.reviewing ? ` · 🔍 ${esc(agentName(t.reviewing))} 검토 중` : '';
   return `<div class="task ${t.status}${t.parentId ? ' child' : ''}" data-id="${t.id}">
     <div class="top">${a ? `<img src="${avatar(a.look)}" width="28" height="28" alt="">` : ''}<div class="title">${t.parentId ? '↳ ' : t.meeting ? '🗣️ ' : ''}${esc(t.title)}</div>${btn}</div>
-    <div class="meta"><span class="badge ${t.status}">${ST[t.status]}</span><span>${esc(who)}${rv}</span><span>사용 ${fmt(t.usage || 0)}</span>${t.date > state.day ? `<span>📅 ${t.date}</span>` : ''}${t.reportCount ? `<span>보고 ${t.reportCount}건</span>` : ''}</div>
+    <div class="meta"><span class="badge ${t.status}">${ST[t.status]}</span><span>${esc(who)}${rv}</span>${t.date > state.day ? `<span>📅 ${t.date}</span>` : ''}${t.reportCount ? `<span>보고 ${t.reportCount}건</span>` : ''}</div>
     ${sub ? `<div class="mute">${esc(sub)}</div>` : ''}
     ${t.lastReport && t.status !== 'todo' ? `<div class="last">${esc(t.lastReport.text)}</div>` : ''}
   </div>`;
@@ -300,14 +301,13 @@ function renderSettings() {
   const realLine = s.usageMode !== 'real' ? '' : real && real.ok ? `<div class="okline">✅ 연동됨 — 5시간 ${Math.round(real.fiveHour.pct)}% · 주간 ${Math.round(real.week.pct)}%${real.fiveHour.resetsAt ? ` · ${hm(real.fiveHour.resetsAt)} 초기화` : ''}</div>` : `<div class="okline bad">⚠️ ${esc(real ? real.error : '조회 중…')} — 지금은 추정 방식으로 동작해요.</div>`;
   const tgLine = !s.telegramSet ? '' : tg.error ? `<div class="okline bad">⚠️ ${esc(tg.error)}</div>` : s.telegramChatId ? `<div class="okline">✅ 연결됨${tg.botName ? ' — @' + esc(tg.botName) : ''}</div>` : `<div class="okline bad">봇${tg.botName ? ' @' + esc(tg.botName) : ''}에게 텔레그램에서 <b>/start 사무실비밀번호</b> 를 보내 등록하세요.</div>`;
   $('#settings').innerHTML = `
-    <div class="sgrp">📊 사용량</div>
-    <label>사용량 계산 방식</label><select name="usageMode"><option value="estimate">추정 (하루 단위 · 아래 총량 기준)</option><option value="real">Claude 실제 사용량 연동 (5시간 창 · 구독 로그인 필요)</option></select>
-    ${realLine}
-    <div data-if="real"><label>5시간 사용량 상한 % (이만큼 쓰면 쉬고, 초기화되면 이어서)</label><input name="realCap" type="number" min="5" max="100" value="${s.realCap}">
-    <label>주간 사용량 상한 %</label><input name="weekCap" type="number" min="5" max="100" value="${s.weekCap}"></div>
-    <div data-if="estimate"><label>하루 총 사용량 (가중 토큰)</label><input name="dailyBudget" type="number" min="1000" step="100000" value="${s.dailyBudget}">
-    <div class="mute">입력 + 캐시쓰기×1.25 + 캐시읽기×0.1 + 출력×5 로 계산해요. 며칠 써 보고 내 요금제에 맞게 조절하세요.</div></div>
-    <label>하루가 바뀌는 시각 (할 일 넘기기 · 일일 요약${s.usageMode === 'real' ? '' : ' · 사용량 초기화'})</label><input name="resetTime" type="time" value="${esc(s.resetTime.padStart(5, '0'))}">
+    <div class="sgrp">📊 Claude 사용량 (계정 연동)</div>
+    <input type="hidden" name="usageMode" value="real">
+    ${real && real.ok ? `<div class="okline">✅ Claude 계정과 연동됨 — 5시간 ${Math.round(real.fiveHour.pct)}% · 주간 ${Math.round(real.week.pct)}% 사용${real.fiveHour.resetsAt ? ` · ${hm(real.fiveHour.resetsAt)} 초기화` : ''}</div>` : `<div class="okline bad">⚠️ Claude 계정 사용량을 아직 읽지 못했어요: ${esc(real ? real.error : '조회 중…')}<br>읽을 수 있게 되면 자동으로 연동됩니다. 그동안은 어림값으로 표시해요.</div>`}
+    <label>5시간 사용량을 몇 %까지 쓸까요 (넘으면 쉬었다가 초기화되면 이어서)</label><input name="realCap" type="number" min="5" max="100" value="${s.realCap}">
+    <label>주간 사용량을 몇 %까지 쓸까요</label><input name="weekCap" type="number" min="5" max="100" value="${s.weekCap}">
+    <input type="hidden" name="dailyBudget" value="${s.dailyBudget}">
+    <label>하루가 바뀌는 시각 (할 일 넘기기 · 일일 요약)</label><input name="resetTime" type="time" value="${esc(s.resetTime.padStart(5, '0'))}">
     <div class="sgrp">🧑‍💻 일하는 방식</div>
     <label>작업 엔진</label><select name="engine"><option value="claude">Claude Code (실제 작업)</option><option value="demo">데모 (가짜 작업으로 화면만 시험)</option></select>
     <label>Claude 권한 모드</label><select name="permissionMode"><option value="acceptEdits">파일 수정 자동 허용 (권장)</option><option value="bypassPermissions">모든 권한 허용 (명령 실행 포함 · 주의)</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
@@ -383,7 +383,7 @@ async function openTask(id) {
   const busy = state.agents.some(a => a.taskId === id), dec = (state.decisions || []).find(d => d.taskId === id);
   const parent = t.parentId && state.tasks.find(p => p.id === t.parentId);
   dlg.innerHTML = `<h3>${esc(t.title)}</h3>
-    <div class="row" style="flex-wrap:wrap"><span class="badge ${t.status}">${ST[t.status]}</span><span class="mute">담당 ${esc(agentName(t.agentId))} · 사용 ${fmt(t.usage || 0)} · ${t.date}</span></div>
+    <div class="row" style="flex-wrap:wrap"><span class="badge ${t.status}">${ST[t.status]}</span><span class="mute">담당 ${esc(agentName(t.agentId))} · ${t.date}</span></div>
     ${t.note ? `<p class="mute">${esc(t.note)}</p>` : ''}
     ${parent ? `<p class="mute">↳ 상위 업무: <a href="#" data-go="${parent.id}">${esc(parent.title)}</a></p>` : ''}
     ${dec ? `<div class="dec" style="animation:none"><b>🙋 답변이 필요해요</b><div class="q">${esc(dec.text)}</div><div class="mute">화면 오른쪽 위 노란 상자에서 답하면 이어서 진행해요.</div></div>` : ''}

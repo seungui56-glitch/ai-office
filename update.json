@@ -1,14 +1,14 @@
 {
- "version": "2.7.1",
+ "version": "2.8.0",
  "files": [
   {
    "p": "server.js",
-   "h": "b2ffc93c362dfe78d44a25e18e7208c6724b3dad4b9196c0539a54c7146590a7",
-   "n": 88167
+   "h": "32bb87cf415808dfea1f89c882d4b6c79b93457c26a02193ba74ebeebdf534b1",
+   "n": 88427
   },
   {
    "p": "package.json",
-   "h": "b4e162412c445aae7c762d5d1824f24ee24308e84c7db3a5a457d23cfdb605c4",
+   "h": "bce0a14566a6d5c3f67046b04388702baea92d140ad88404455d7316387131a9",
    "n": 765
   },
   {
@@ -18,8 +18,8 @@
   },
   {
    "p": "README.md",
-   "h": "20c8e55726aca095ae8e46a52c37563d2a3e3f99414aca6fd9833c72c11021c5",
-   "n": 11931
+   "h": "8284ad71e67b87b672df5b27adf50c140222ee2ee6dacb9cca2259bdf8f4e283",
+   "n": 11878
   },
   {
    "p": "lib/catalog.json",
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "7e70b5515f01360ba21bf0877cdf0f59bc9393b6a8a793c06c2356759b14bf7c",
-   "n": 53591
+   "h": "b3703ef09573db2e46025d0f01dbe76ab3973557a123d7ca37842614a4f7335e",
+   "n": 53652
   },
   {
    "p": "public/fonts/Galmuri11-Bold.woff2",
@@ -88,13 +88,13 @@
   },
   {
    "p": "public/office.js",
-   "h": "c49728531397d9a7deadfdb52474dc164775cb8ddf5d62da451e792b994d4be4",
-   "n": 38770
+   "h": "ae04f96b8d5d885531811f8f1e0664d21b4eb3f011ce5ac2ac5011c7c3872e02",
+   "n": 39668
   },
   {
    "p": "public/style.css",
-   "h": "649b40202c949e38ae8da59c0d84cb68f187cde335c7c1cfd57188a615416163",
-   "n": 15376
+   "h": "cfd3314b1934872becbba4b4f114052929c55b5f203c531b2c9469c56b457e90",
+   "n": 15859
   },
   {
    "p": "public/sw.js",

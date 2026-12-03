@@ -57,7 +57,7 @@ let S = {
   settings: {
     dailyBudget: 5000000, resetTime: '05:00',
     engine: hasClaude() ? 'claude' : 'demo', permissionMode: 'acceptEdits', claudeCmd: 'claude', notifyUrl: '',
-    usageMode: 'estimate',   // estimate: 자체 추정(하루 단위) / real: Claude 실제 사용량(5시간 창) 연동
+    usageMode: 'real',   // estimate: 자체 추정(하루 단위) / real: Claude 실제 사용량(5시간 창) 연동
     realCap: 90, weekCap: 95, // real 모드에서 5시간·주간 사용률이 이 %에 닿으면 멈춤
     autoReview: true,         // 완료 전 다른 직원이 검토
     gitMode: 'merge',         // merge: 격리 작업 후 자동 병합 / branch: 브랜치만 남김 / off: 폴더에서 직접 작업
@@ -109,6 +109,8 @@ function guessTheme(text) {
   return m ? m[1] : 'cozy';
 }
 if (!Array.isArray(S.devices)) S.devices = [];
+// 사용량은 Claude 계정 연동이 기본 (예전 설정은 한 번만 바꿔 준다)
+if (!S.usageAuto) { S.usageAuto = true; if (S.settings.usageMode !== 'real') { S.settings.usageMode = 'real'; for (const a of S.agents || []) a.used = 0; S.realWin = 0; } }
 if (S.settings.officeCode && !S.settings.officeId) S.settings.officeId = S.settings.officeCode; delete S.settings.officeCode;
 if (process.env.OFFICE_ID_INIT && !S.settings.officeId && TUN.isId(process.env.OFFICE_ID_INIT)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_INIT); S.settings.internet = true; }
 for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);

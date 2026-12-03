@@ -336,6 +336,7 @@
   function el(key, cls) { let n = els.get(key); if (!n) { n = document.createElement('div'); n.className = cls; overlay.appendChild(n); els.set(key, n); } n._used = true; return n; }
   const pos = (n, x, y) => { n.style.left = (x / W * 100) + '%'; n.style.top = (y / H * 100) + '%'; };
   const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' '); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const escH = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function layoutOverlay(agents, t) {
     for (const n of els.values()) n._used = false;
     const wb = el('wb', 'wb'); pos(wb, 240, 38);
@@ -348,6 +349,11 @@
     agents.forEach((a, i) => {
       const e = ents.get(a.id); if (!e) return; const d = DESKS[i % 8];
       const tag = el('tag' + a.id, 'tag'); pos(tag, d.x + 32, d.y + 20.5); if (tag.textContent !== a.name) tag.textContent = a.name; tag.onclick = () => onPick(a);
+      // 머리 위 이름표: 어떤 직원인지(이름·역할)와 지금 하는 일
+      const job = a.status === 'off' ? '🏖️ 휴가 중' : a.status === 'working' ? '📌 ' + cut((state.tasks.find(x => x.status === 'running' && x.runBy === a.id) || {}).title || '업무 중', 22)
+        : a.status === 'meeting' ? '🗣️ 회의 중' : a.status === 'review' ? '🔍 검토 중' : a.status === 'sleep' ? '💤 사용량 충전 중' : '☕ 대기 중';
+      const hd = el('h' + a.id, 'head'), hh = `<b>${escH(cut(a.name, 10))}</b> ${escH(cut(a.role || '', 14))}<i>${escH(job)}</i>`;
+      if (hd._h !== hh) { hd.innerHTML = hh; hd._h = hh; } hd.classList.toggle('busy', a.status === 'working'); pos(hd, e.x, Math.max(16, e.y - 40)); hd.onclick = () => onPick(a);
       let text = '', cls = 'bubble';
       if (e.say && e.sayUntil > t) { text = e.say; cls += ' report'; }
       else if (e.mode === 'sleep' && e.arrived) text = a.status === 'off' ? '휴가 중' : '💤 충전 중';
@@ -356,7 +362,7 @@
       else if (e.mode === 'meeting' && e.arrived) text = a.speaking ? '🗣️ ' + '···'.slice(0, 1 + Math.floor(t * 3) % 3) : '';
       else if (e.mode === 'idle' && state.tasks.some(x => x.status === 'waiting' && x.runBy === a.id)) { text = '🙋 질문 있어요!'; cls += ' ask'; }
       else if (e.mode === 'idle' && e.idleSay && e.idleUntil > performance.now() && !e.moving) text = e.idleSay;
-      if (text) { const b = el('b' + a.id, cls); b.className = cls; let by = e.y - (e.mode === 'sleep' && i % 8 < 6 ? 34 : 46); const big = cls.includes('report');
+      if (text) { const b = el('b' + a.id, cls); b.className = cls; let by = e.y - (e.mode === 'sleep' && i % 8 < 6 ? 34 : 46) - 17; const big = cls.includes('report');
         for (let k = 0; k < 4 && placed.some(p => Math.abs(p.x - e.x) < (big || p.big ? 76 : 50) && Math.abs(p.y - by) < (big || p.big ? 30 : 14)); k++) by -= big ? 30 : 14;
         placed.push({ x: e.x, y: by, big }); pos(b, e.x, Math.max(26, by)); if (b.textContent !== text) b.textContent = text; b.onclick = () => onPick(a); }
     });
