@@ -1,0 +1,352 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(Math.round(n || 0));
+const hm = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let token = store.get('token') || '', state = null, es = null, lastFeedId = null, settingsDrawn = false, showOld = false, knownDec = null;
+const pctMode = () => state.usage && state.usage.unit === 'pct';
+const fmtU = n => pctMode() ? (Math.round((n || 0) * 10) / 10) + '%' : fmt(n);
+// 알림음 (Web Audio · 파일 없음)
+let onboardShown = false;
+let actx = null;
+function chime(kind) {
+  if (store.get('sound') === '0') return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    const notes = kind === 'done' ? [[659.25, 0], [1318.51, 0.12]] : [[440, 0], [554.37, 0.11], [659.25, 0.22]];
+    for (const [hz, at] of notes) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at; o.type = kind === 'done' ? 'sine' : 'square'; o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'done' ? 0.12 : 0.05, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.4); }
+  } catch {}
+}
+const avatars = new Map();
+const avatar = look => { const k = JSON.stringify(look || {}); if (!avatars.has(k)) avatars.set(k, Office.avatarURL(look || { hair: 0, cloth: 0, style: 0 })); return avatars.get(k); };
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'x-token': token }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('로그인이 필요합니다'); }
+  if (!r.ok) { toast(j.error || '요청 실패'); throw new Error(j.error || r.status); }
+  return j;
+}
+
+// ── 로그인 ──
+function showLogin() { if (es) es.close(); $('#app').hidden = true; $('#login').hidden = false; $('#loginIcon').src = avatar({ hair: 3, cloth: 0, style: 1 }); $('#pw').focus(); }
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try { const j = await api('POST', '/api/login', { password: $('#pw').value }); token = j.token; store.set('token', token); start(); }
+  catch (err) { $('#loginErr').textContent = err.message; }
+};
+function start() {
+  $('#login').hidden = true; $('#app').hidden = false;
+  if (es) es.close();
+  es = new EventSource('/api/events?t=' + encodeURIComponent(token));
+  es.onmessage = ev => { $('#conn').classList.add('on'); state = JSON.parse(ev.data); render(); };
+  es.onerror = () => { $('#conn').classList.remove('on'); fetch('/api/state', { headers: { 'x-token': token } }).then(r => { if (r.status === 401) showLogin(); }).catch(() => {}); };
+}
+
+// ── 렌더 ──
+const ST = { running: '진행 중', todo: '대기', review: '검토 중', waiting: '답변 대기', collab: '협업 중', paused: '일시중단', done: '완료', failed: '실패' };
+const agentName = id => id === 'auto' ? '자동 배정' : (state.agents.find(a => a.id === id) || {}).name || '?';
+function render() {
+  Office.setState(state);
+  const bar = $('#hdUsageBar'); let pct;
+  if (pctMode()) { const r = state.usage.real; pct = r.fiveHour.pct; $('#hdUsageTxt').textContent = `Claude 5시간 ${Math.round(pct)}% · 주간 ${Math.round(r.week.pct)}% (상한 ${state.settings.realCap}%)`; pct = pct / state.settings.realCap * 100; }
+  else { const used = state.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `오늘 사용량 ${Math.round(pct)}% (${fmt(used)} / ${fmt(total)})`; }
+  pct = Math.min(100, pct);
+  $('#hdDay').textContent = state.day;
+  bar.style.width = pct + '%'; bar.className = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : '';
+  $('#hdReset').textContent = state.limitUntil ? `⏳ 한도 대기 ~${hm(state.limitUntil)}` : `🔄 ${hm(state.nextReset)} 초기화`;
+
+  // 담당 선택
+  const sel = $('#qAgent'), opts = `<option value="auto">🎲 자동 배정</option>` + state.agents.filter(a => !a.off).map(a => `<option value="${a.id}">${esc(a.name)} (${esc(a.role)})</option>`).join('');
+  if (sel._h !== opts) { const v = sel.value; sel.innerHTML = opts; sel._h = opts; if (v) sel.value = v; }
+
+  if (state.onboarded === false && !onboardShown && !dlg.open) { onboardShown = true; openOnboard(); }
+  renderDecisions(); renderTasks(); renderBoard(); renderAgents(); renderFeed();
+  if (!settingsDrawn || !$('#settings').contains(document.activeElement)) renderSettings();
+}
+
+const whoOf = t => state.agents.find(a => a.id === (['running', 'review', 'waiting', 'paused', 'done'].includes(t.status) && t.runBy ? t.runBy : t.agentId)) || state.agents.find(a => a.id === t.runBy);
+function taskCard(t) {
+  const a = whoOf(t), who = a ? a.name : agentName(t.agentId);
+  const btn = ['running', 'todo', 'review'].includes(t.status) ? `<button class="btn sm" data-act="pause" title="일시정지">⏸</button>`
+    : ['done', 'collab', 'waiting'].includes(t.status) ? '' : `<button class="btn sm" data-act="${t.status === 'failed' ? 'restart' : 'resume'}" title="다시 진행">▶</button>`;
+  const sub = t.status === 'running' ? (t.activity || '') : (t.note || '');
+  const rv = t.reviewing ? ` · 🔍 ${esc(agentName(t.reviewing))} 검토 중` : '';
+  return `<div class="task ${t.status}${t.parentId ? ' child' : ''}" data-id="${t.id}">
+    <div class="top">${a ? `<img src="${avatar(a.look)}" width="28" height="28" alt="">` : ''}<div class="title">${t.parentId ? '↳ ' : t.meeting ? '🗣️ ' : ''}${esc(t.title)}</div>${btn}</div>
+    <div class="meta"><span class="badge ${t.status}">${ST[t.status]}</span><span>${esc(who)}${rv}</span><span>사용 ${fmt(t.usage || 0)}</span>${t.date > state.day ? `<span>📅 ${t.date}</span>` : ''}${t.reportCount ? `<span>보고 ${t.reportCount}건</span>` : ''}</div>
+    ${sub ? `<div class="mute">${esc(sub)}</div>` : ''}
+    ${t.lastReport && t.status !== 'todo' ? `<div class="last">${esc(t.lastReport.text)}</div>` : ''}
+  </div>`;
+}
+const isOld = t => t.status === 'done' && budgetDayOf(t.doneAt) < state.day;
+function renderTasks() {
+  const order = { waiting: 0, running: 1, review: 2, collab: 3, paused: 4, failed: 5, todo: 6, done: 7 };
+  const kidsOf = id => state.tasks.filter(k => k.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
+  const tops = state.tasks.filter(t => !t.parentId || !state.tasks.some(p => p.id === t.parentId));
+  const withKids = l => l.map(t => taskCard(t) + kidsOf(t.id).map(taskCard).join('')).join('');
+  const today = tops.filter(t => t.date <= state.day && !isOld(t)), future = tops.filter(t => t.date > state.day), old = tops.filter(isOld);
+  today.sort((a, b) => order[a.status] - order[b.status] || a.createdAt - b.createdAt);
+  let h = today.length ? withKids(today) : `<div class="empty panel">오늘 할 일이 없어요.<br>위에서 업무를 지시해 보세요 ✏️</div>`;
+  if (future.length) h += `<div class="grp">📅 예정된 업무</div>` + withKids(future);
+  if (old.length) h += `<button class="btn sm" id="oldToggle">지난 완료 업무 ${old.length}건 ${showOld ? '숨기기' : '보기'}</button>` + (showOld ? withKids(old.slice(-30).reverse()) : '');
+  const box = $('#tasks'); if (box._h !== h) { box.innerHTML = h; box._h = h; }
+}
+// ── 칸반 보드 ──
+const COLS = [['todo', '📥 대기', ['todo']], ['running', '🏃 진행 중', ['running', 'collab']], ['check', '🔍 검토·확인', ['review', 'waiting']], ['paused', '⏸ 중단', ['paused', 'failed']], ['done', '✅ 오늘 완료', ['done']]];
+function renderBoard() {
+  const list = state.tasks.filter(t => !isOld(t));
+  const h = COLS.map(([key, label, sts]) => {
+    const items = list.filter(t => sts.includes(t.status)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return `<div class="col" data-col="${key}"><h4>${label}<i>${items.length}</i></h4>` + items.map(t => { const a = whoOf(t);
+      return `<div class="kc ${t.status}${t.parentId ? ' child' : ''}" draggable="true" data-id="${t.id}"><b>${t.parentId ? '↳ ' : t.meeting ? '🗣️ ' : ''}${esc(t.title)}</b>
+        <div class="who">${a ? `<img src="${avatar(a.look)}" width="16" height="16" alt="">${esc(a.name)}` : '자동 배정'}${sts.length > 1 || t.status === 'failed' ? ` · ${ST[t.status]}` : ''}${t.date > state.day ? ' · 📅' + t.date.slice(5) : ''}</div>
+        ${t.status === 'running' && t.activity ? `<div class="mute">${esc(t.activity)}</div>` : ''}</div>`; }).join('') + `</div>`;
+  }).join('');
+  const box = $('#board'); if (box._h !== h) { box.innerHTML = h; box._h = h; }
+}
+$('#board').onclick = e => { const c = e.target.closest('.kc'); if (c) openTask(c.dataset.id); };
+$('#board').addEventListener('dragstart', e => { const c = e.target.closest('.kc'); if (c) e.dataTransfer.setData('text/plain', c.dataset.id); });
+$('#board').addEventListener('dragover', e => { const c = e.target.closest('.col'); if (c && ['todo', 'paused'].includes(c.dataset.col)) { e.preventDefault(); c.classList.add('over'); } });
+$('#board').addEventListener('dragleave', e => { const c = e.target.closest('.col'); if (c) c.classList.remove('over'); });
+$('#board').addEventListener('drop', async e => {
+  const c = e.target.closest('.col'); if (!c) return; e.preventDefault(); c.classList.remove('over');
+  const t = state.tasks.find(t => t.id === e.dataTransfer.getData('text/plain')); if (!t) return;
+  if (c.dataset.col === 'paused' && ['todo', 'running', 'review'].includes(t.status)) await api('PATCH', '/api/tasks/' + t.id, { action: 'pause' });
+  else if (c.dataset.col === 'todo' && ['paused', 'failed'].includes(t.status)) await api('PATCH', '/api/tasks/' + t.id, { action: 'resume' });
+  else toast('대기 ↔ 중단 사이로만 옮길 수 있어요. 나머지는 직원들이 옮겨요 🙂');
+});
+$('#leftTabs').onclick = e => { const b = e.target.closest('button'); if (b) { document.body.dataset.left = b.dataset.left; store.set('left', b.dataset.left); } };
+if (store.get('left')) document.body.dataset.left = store.get('left');
+
+// ── 결정함: 직원이 물어본 것 / 실패 / 병합 충돌 ──
+function renderDecisions() {
+  const box = $('#decisions'), list = state.decisions || [], key = list.map(d => d.id).join();
+  if (knownDec !== null && list.some(d => !knownDec.includes(d.id))) chime('ask');
+  knownDec = list.map(d => d.id);
+  if (box._k === key) return; box._k = key;
+  const IC = { question: '🙋 직원 질문', failed: '❌ 업무 실패', conflict: '⚠️ 병합 충돌' };
+  box.innerHTML = list.map(d => `<form class="dec" data-id="${d.id}"><b>${IC[d.kind] || '🙋'} — ${esc(d.taskTitle)}</b><div class="q">${esc(d.text)}</div>
+    <div class="row">${d.options ? d.options.map((o, i) => `<button class="btn ${i ? '' : 'primary'}" value="${i + 1}">${esc(o)}</button>`).join('') : `<input name="text" placeholder="답변을 입력하세요" maxlength="4000" autocomplete="off"><button class="btn primary">답변 ▶</button>`}
+    <button type="button" class="btn sm" data-open="${d.taskId}">업무 보기</button></div></form>`).join('');
+}
+$('#decisions').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, body = f.text ? { text: f.text.value } : { choice: +(e.submitter && e.submitter.value) || 1 };
+  const r = await api('POST', '/api/decisions/' + f.dataset.id, body); toast(r.message || '확인했어요');
+});
+$('#decisions').onclick = e => { if (e.target.dataset.open) openTask(e.target.dataset.open); };
+
+// 서버와 같은 기준(초기화 시각)으로 날짜 계산
+function budgetDayOf(ts) {
+  if (!ts) return '0'; const [hh, mi] = state.settings.resetTime.split(':').map(Number);
+  const d = new Date(ts - (hh * 60 + mi) * 60000), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+$('#tasks').onclick = async e => {
+  if (e.target.id === 'oldToggle') { showOld = !showOld; return renderTasks(); }
+  const card = e.target.closest('.task'); if (!card) return;
+  const act = e.target.dataset.act;
+  if (act) { await api('PATCH', '/api/tasks/' + card.dataset.id, { action: act }); return; }
+  openTask(card.dataset.id);
+};
+
+function renderAgents() {
+  const sum = state.agents.reduce((s, a) => s + (a.off ? 0 : a.share), 0) || 1;
+  const SL = { working: '🟢 업무 중', review: '🔍 동료 작업 검토 중', meeting: '🗣️ 회의 중', idle: '☕ 대기 중', sleep: '💤 충전 중 (사용량 소진/한도)', off: '🏖️ 휴가' };
+  let h = `<div class="panel"><div class="mute">${pctMode() ? 'Claude 5시간 사용량 배분' : '일일 사용량 배분'}</div><div class="split">` +
+    state.agents.filter(a => !a.off && a.share > 0).map(a => `<span style="width:${a.share / sum * 100}%;background:${Office.CLOTH[Math.abs(a.look.cloth) % 8]}">${esc(a.name)} ${Math.round(a.share / sum * 100)}%</span>`).join('') + `</div></div>`;
+  h += state.agents.map(a => {
+    const pct = a.budget ? Math.min(100, a.used / a.budget * 100) : 0;
+    return `<div class="agent" data-id="${a.id}"><img src="${avatar(a.look)}" width="56" height="56" alt="">
+      <div><div class="row"><span class="name">${esc(a.name)}</span><span class="mute" style="flex:1">${esc(a.role)}</span><button class="btn sm" data-act="edit">편집</button></div>
+      <div class="act">${SL[a.status]}${a.taskTitle ? ` — ${esc(a.taskTitle)}` : ''}${a.activity ? `<br><span class="mute">${esc(a.activity)}</span>` : ''}${a.skillState === 'loading' ? '<br><span class="mute">⏳ GitHub에서 관련 기능을 가져오는 중…</span>' : a.skills && a.skills.length ? `<br><span class="mute">📚 기능 ${a.skills.length}개: ${esc(a.skills.map(x => x.name).join(', '))}</span>` : ''}${a.helpers && a.helpers.length ? `<br><span class="mute">🤖 도우미 ${a.helpers.length}: ${esc(a.helpers.join(', '))}</span>` : ''}</div>
+      <div class="bar"><u class="${pct >= 100 ? 'full' : pct >= 80 ? 'warn' : ''}" style="width:${pct}%"></u></div>
+      <div class="mute">배분 ${Math.round(a.off ? 0 : a.share / sum * 100)}% · ${fmtU(a.used)} / ${fmtU(a.budget)} 사용 (${Math.round(pct)}%)</div></div></div>`;
+  }).join('');
+  h += `<button class="btn" id="addAgent">＋ 직원 채용</button>`;
+  const box = $('#agents'); if (box._h !== h) { box.innerHTML = h; box._h = h; }
+}
+$('#agents').onclick = e => {
+  if (e.target.id === 'addAgent') return editAgent(null);
+  const c = e.target.closest('.agent'); if (c) editAgent(state.agents.find(a => a.id === c.dataset.id));
+};
+
+function renderFeed() {
+  const items = state.feed.slice().reverse();
+  const h = items.length ? items.map(f => {
+    if (f.kind === 'system' || !f.agentId) return `<div class="fitem system"><div><span class="mute">${hm(f.t)}</span> ${esc(f.text)}</div></div>`;
+    const a = state.agents.find(a => a.id === f.agentId);
+    return `<div class="fitem ${f.kind}" data-task="${f.taskId || ''}"><img src="${avatar(a && a.look)}" width="32" height="32" alt="">
+      <div><span class="who">${esc(f.agentName || '')}</span> <span class="mute">${hm(f.t)} · ${esc(f.taskTitle || '')}</span><div class="txt">${esc(f.text)}</div></div></div>`;
+  }).join('') : `<div class="empty">아직 보고가 없어요.</div>`;
+  const box = $('#feed'); if (box._h !== h) { box.innerHTML = h; box._h = h; }
+  // 새 보고는 사무실 말풍선으로
+  const newest = state.feed[state.feed.length - 1];
+  if (lastFeedId !== null) { const i = state.feed.findIndex(f => f.id === lastFeedId); for (const f of state.feed.slice(i + 1)) { if (f.agentId && !['start', 'pause', 'question'].includes(f.kind)) Office.say(f.agentId, f.text, f.kind); if (f.kind === 'done') chime('done'); } }
+  lastFeedId = newest ? newest.id : '';
+}
+$('#feed').onclick = e => { const it = e.target.closest('.fitem'); if (it && it.dataset.task) openTask(it.dataset.task); };
+
+function renderSettings() {
+  settingsDrawn = true; const s = state.settings, u = state.usage || {}, tg = state.telegram || {}, real = u.real;
+  const realLine = s.usageMode !== 'real' ? '' : real && real.ok ? `<div class="okline">✅ 연동됨 — 5시간 ${Math.round(real.fiveHour.pct)}% · 주간 ${Math.round(real.week.pct)}%${real.fiveHour.resetsAt ? ` · ${hm(real.fiveHour.resetsAt)} 초기화` : ''}</div>` : `<div class="okline bad">⚠️ ${esc(real ? real.error : '조회 중…')} — 지금은 추정 방식으로 동작해요.</div>`;
+  const tgLine = !s.telegramSet ? '' : tg.error ? `<div class="okline bad">⚠️ ${esc(tg.error)}</div>` : s.telegramChatId ? `<div class="okline">✅ 연결됨${tg.botName ? ' — @' + esc(tg.botName) : ''}</div>` : `<div class="okline bad">봇${tg.botName ? ' @' + esc(tg.botName) : ''}에게 텔레그램에서 <b>/start 사무실비밀번호</b> 를 보내 등록하세요.</div>`;
+  $('#settings').innerHTML = `
+    <div class="sgrp">📊 사용량</div>
+    <label>사용량 계산 방식</label><select name="usageMode"><option value="estimate">추정 (하루 단위 · 아래 총량 기준)</option><option value="real">Claude 실제 사용량 연동 (5시간 창 · 구독 로그인 필요)</option></select>
+    ${realLine}
+    <div data-if="real"><label>5시간 사용량 상한 % (이만큼 쓰면 쉬고, 초기화되면 이어서)</label><input name="realCap" type="number" min="5" max="100" value="${s.realCap}">
+    <label>주간 사용량 상한 %</label><input name="weekCap" type="number" min="5" max="100" value="${s.weekCap}"></div>
+    <div data-if="estimate"><label>하루 총 사용량 (가중 토큰)</label><input name="dailyBudget" type="number" min="1000" step="100000" value="${s.dailyBudget}">
+    <div class="mute">입력 + 캐시쓰기×1.25 + 캐시읽기×0.1 + 출력×5 로 계산해요. 며칠 써 보고 내 요금제에 맞게 조절하세요.</div></div>
+    <label>하루가 바뀌는 시각 (할 일 넘기기 · 일일 요약${s.usageMode === 'real' ? '' : ' · 사용량 초기화'})</label><input name="resetTime" type="time" value="${esc(s.resetTime.padStart(5, '0'))}">
+    <div class="sgrp">🧑‍💻 일하는 방식</div>
+    <label>작업 엔진</label><select name="engine"><option value="claude">Claude Code (실제 작업)</option><option value="demo">데모 (가짜 작업으로 화면만 시험)</option></select>
+    <label>Claude 권한 모드</label><select name="permissionMode"><option value="acceptEdits">파일 수정 자동 허용 (권장)</option><option value="bypassPermissions">모든 권한 허용 (명령 실행 포함 · 주의)</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoReview" ${s.autoReview ? 'checked' : ''}>완료 전에 다른 직원이 검토 (직원 2명 이상일 때)</label>
+    <label>작업 폴더가 git 저장소일 때</label><select name="gitMode"><option value="merge">별도 공간에서 작업 후 자동 병합 (권장)</option><option value="branch">별도 브랜치에만 남기기 (내가 직접 병합)</option><option value="off">폴더에서 바로 작업</option></select>
+    <div class="sgrp">📱 텔레그램으로 지시·보고</div>
+    <div class="mute">텔레그램에서 @BotFather → /newbot 으로 봇을 만들고 받은 토큰을 붙여넣으세요.</div>
+    <label>봇 토큰 ${s.telegramSet ? '(저장됨 · 바꾸려면 새로 입력)' : ''}</label><input name="telegramToken" type="password" autocomplete="off" placeholder="${s.telegramSet ? '••••••••' : '123456:ABC...'}">
+    ${tgLine}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" name="telegramVerbose" ${s.telegramVerbose ? 'checked' : ''}>중간보고도 전부 텔레그램으로 받기 (기본: 완료·질문·중단만)</label>
+    <div class="sgrp">⬆️ 자동 업데이트 <span class="mute">현재 버전 ${esc(state.version || '')}</span></div>
+    <label>업데이트를 받아올 GitHub 저장소 (아이디/저장소이름)</label><input name="updateRepo" placeholder="예: 내아이디/ai-office" value="${esc(s.updateRepo || '')}" autocomplete="off">
+    ${s.updateRepo ? (u2 => u2.status === 'error' ? `<div class="okline bad">⚠️ ${esc(u2.error)}</div>` : u2.pending || u2.status === 'downloaded' ? `<div class="okline">⬆️ 새 버전 ${esc(u2.latest)} 받음 — 업무가 끝나면 자동으로 다시 시작해 적용해요.</div>` : u2.status === 'latest' ? `<div class="okline">✅ 최신 버전이에요 (${hm(u2.at)} 확인)</div>` : '')(state.update || {}) : '<div class="mute">저장소를 적으면 새 버전을 자동으로 받아 적용합니다.</div>'}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoUpdate" ${s.autoUpdate ? 'checked' : ''}>새 버전이 나오면 자동으로 받아 적용 (6시간마다 확인, 일하는 중에는 끝날 때까지 기다림)</label>
+    <div class="sgrp">🔔 알림</div>
+    <label class="chk"><input type="checkbox" name="sound" ${store.get('sound') === '0' ? '' : 'checked'}>완료·질문 알림음 (이 기기)</label>
+    <label>알림 주소 (선택 · ntfy 등, 완료/중단 시 POST)</label><input name="notifyUrl" placeholder="https://ntfy.sh/내-비밀-토픽" value="${esc(s.notifyUrl)}">
+    <div class="actions row" style="margin-top:12px;flex-wrap:wrap"><button class="btn primary">저장</button><button type="button" class="btn" id="resetUsage">지금 사용량 초기화</button>${s.telegramSet ? '<button type="button" class="btn" id="tgClear">텔레그램 연결 해제</button>' : ''}<button type="button" class="btn" id="updNow">⬆️ 지금 업데이트 확인</button><button type="button" class="btn" id="reTeam">🏢 업무 다시 선택 (팀 새로 꾸리기)</button><button type="button" class="btn" id="logout">로그아웃</button></div>`;
+  const f = $('#settings'); f.engine.value = s.engine; f.permissionMode.value = s.permissionMode; f.usageMode.value = s.usageMode; f.gitMode.value = s.gitMode;
+  const sync = () => f.querySelectorAll('[data-if]').forEach(n => n.hidden = n.dataset.if !== f.usageMode.value); sync(); f.usageMode.onchange = sync;
+}
+$('#settings').onsubmit = async e => {
+  e.preventDefault(); const f = e.target; store.set('sound', f.sound.checked ? '1' : '0');
+  await api('PATCH', '/api/settings', { dailyBudget: +f.dailyBudget.value, resetTime: f.resetTime.value, engine: f.engine.value, permissionMode: f.permissionMode.value, notifyUrl: f.notifyUrl.value,
+    usageMode: f.usageMode.value, realCap: +f.realCap.value, weekCap: +f.weekCap.value, autoReview: f.autoReview.checked, gitMode: f.gitMode.value, telegramVerbose: f.telegramVerbose.checked, telegramToken: f.telegramToken.value, updateRepo: f.updateRepo.value, autoUpdate: f.autoUpdate.checked });
+  document.activeElement.blur(); settingsDrawn = false; toast('설정을 저장했어요'); if (f.sound.checked) chime('done');
+};
+$('#settings').onclick = async e => {
+  if (e.target.id === 'resetUsage' && confirm('사용량을 0으로 되돌리고 중단된 업무를 다시 진행할까요?')) { await api('POST', '/api/reset-usage'); toast('초기화했어요'); }
+  if (e.target.id === 'tgClear' && confirm('텔레그램 연결을 해제할까요?')) { await api('PATCH', '/api/settings', { telegramClear: true }); settingsDrawn = false; toast('해제했어요'); }
+  if (e.target.id === 'reTeam') openOnboard();
+  if (e.target.id === 'updNow') { toast('확인 중…'); const r = await api('POST', '/api/update'); settingsDrawn = false; toast(r.status === 'latest' ? '이미 최신 버전이에요 (' + r.version + ')' : r.status === 'downloaded' ? '새 버전 ' + r.latest + ' 을 받았어요. 곧 다시 시작합니다.' : r.status === 'off' ? '먼저 업데이트 저장소를 입력하고 저장하세요.' : '확인 실패: ' + (r.error || '')); }
+  if (e.target.id === 'logout') { token = ''; store.set('token', ''); showLogin(); }
+};
+
+// ── 업무 지시 ──
+$('#quick').onsubmit = async e => {
+  e.preventDefault(); const title = $('#qTitle').value.trim(); if (!title) return $('#qTitle').focus();
+  await api('POST', '/api/tasks', { title, agentId: $('#qAgent').value, meeting: $('#qMeet').checked }); $('#qTitle').value = ''; $('#qMeet').checked = false; toast('업무를 지시했어요 ✅');
+};
+$('#qMore').onclick = () => openNewTask();
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { document.body.dataset.tab = b.dataset.tab; store.set('tab', b.dataset.tab); } };
+if (store.get('tab')) document.body.dataset.tab = store.get('tab');
+if (['feed', 'board'].includes(document.body.dataset.tab) && innerWidth > 860) document.body.dataset.tab = 'tasks';
+
+const dlg = $('#dlg');
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.dataset.close != null) dlg.close(); });
+function openNewTask() {
+  dlg.innerHTML = `<form method="dialog" id="ntf"><h3>✏️ 업무 지시</h3>
+    <label>제목</label><input name="title" maxlength="200" value="${esc($('#qTitle').value)}" required>
+    <label>상세 내용 (선택)</label><textarea name="desc" placeholder="원하는 결과, 참고할 파일, 주의사항 등을 적어 주세요"></textarea>
+    <label>담당</label><select name="agentId">${$('#qAgent').innerHTML}</select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" name="meeting" ${$('#qMeet').checked ? 'checked' : ''}>🗣️ 회의 먼저 — 직원들이 의논해 일을 나눠 맡고, 끝나면 종합 보고</label>
+    <label>작업 폴더 (선택 · 서버 PC의 경로, 비우면 전용 폴더 생성)</label><input name="cwd" placeholder="예: C:\\projects\\my-app">
+    <label>시작 날짜 (선택 · 비우면 오늘)</label><input name="date" type="date" min="${state.day}">
+    <div class="actions"><button type="button" class="btn" data-close>취소</button><button class="btn primary" value="ok">지시 ▶</button></div></form>`;
+  dlg.showModal(); const f = $('#ntf'); f.agentId.value = $('#qAgent').value;
+  f.onsubmit = async e => {
+    if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
+    await api('POST', '/api/tasks', { title: f.title.value, desc: f.desc.value, agentId: f.agentId.value, cwd: f.cwd.value, date: f.date.value, meeting: f.meeting.checked });
+    $('#qTitle').value = ''; $('#qMeet').checked = false; dlg.close(); toast('업무를 지시했어요 ✅');
+  };
+}
+async function openTask(id) {
+  let t; try { t = await api('GET', '/api/tasks/' + id); } catch { return; }
+  const KIND = { progress: '📢', done: '🎉', pause: '💤', review: '🔍', meeting: '🗣️' };
+  const busy = state.agents.some(a => a.taskId === id), dec = (state.decisions || []).find(d => d.taskId === id);
+  const parent = t.parentId && state.tasks.find(p => p.id === t.parentId);
+  dlg.innerHTML = `<h3>${esc(t.title)}</h3>
+    <div class="row" style="flex-wrap:wrap"><span class="badge ${t.status}">${ST[t.status]}</span><span class="mute">담당 ${esc(agentName(t.agentId))} · 사용 ${fmt(t.usage || 0)} · ${t.date}</span></div>
+    ${t.note ? `<p class="mute">${esc(t.note)}</p>` : ''}
+    ${parent ? `<p class="mute">↳ 상위 업무: <a href="#" data-go="${parent.id}">${esc(parent.title)}</a></p>` : ''}
+    ${dec ? `<div class="dec" style="animation:none"><b>🙋 답변이 필요해요</b><div class="q">${esc(dec.text)}</div><div class="mute">화면 오른쪽 위 노란 상자에서 답하면 이어서 진행해요.</div></div>` : ''}
+    ${t.children && t.children.length ? `<label>하위 업무 (${t.children.filter(k => k.status === 'done').length}/${t.children.length} 완료)</label><div class="log">${t.children.map(k => `<div data-go="${k.id}" style="cursor:pointer"><span class="badge ${k.status}">${ST[k.status]}</span> ${esc(k.title)}</div>`).join('')}</div>` : ''}
+    ${t.wt ? `<p class="mute">🌿 격리 작업 중 — 브랜치 ${esc(t.wt.branch)}</p>` : ''}
+    ${t.desc ? `<label>상세</label><div class="log"><div>${esc(t.desc)}</div></div>` : ''}
+    ${t.cwd ? `<p class="mute">📁 ${esc(t.cwd)}</p>` : ''}
+    <label>보고 기록 (${(t.reports || []).length}건)</label>
+    <div class="log" id="tlog">${(t.reports || []).map(r => `<div><time>${KIND[r.kind] || ''} ${new Date(r.t).toLocaleString('ko-KR')} · ${esc(r.agent)}</time>${esc(r.text)}</div>`).join('') || '<div class="mute">아직 보고가 없어요.</div>'}</div>
+    <div class="actions">
+      <button class="btn danger" data-a="delete">삭제</button>
+      ${!busy && t.status !== 'collab' ? `<button class="btn" data-a="restart">처음부터 다시</button>` : ''}
+      ${busy || ['todo', 'review'].includes(t.status) ? `<button class="btn" data-a="pause">⏸ 일시정지</button>` : ['paused', 'failed'].includes(t.status) ? `<button class="btn" data-a="resume">▶ 이어서 진행</button>` : ''}
+      <button class="btn primary" data-close>닫기</button></div>`;
+  if (!dlg.open) dlg.showModal(); const log = $('#tlog'); log.scrollTop = log.scrollHeight;
+  dlg.querySelectorAll('[data-go]').forEach(n => n.onclick = e => { e.preventDefault(); openTask(n.dataset.go); });
+  dlg.querySelector('.actions').onclick = async e => {
+    const a = e.target.dataset.a; if (!a) return;
+    if (a === 'delete') { if (!confirm(t.children && t.children.length ? '이 업무와 하위 업무를 모두 삭제할까요?' : '이 업무를 삭제할까요?')) return; await api('DELETE', '/api/tasks/' + id); }
+    else await api('PATCH', '/api/tasks/' + id, { action: a });
+    dlg.close();
+  };
+}
+// ── 처음 시작: 원하는 업무를 선택하세요 ──
+async function openOnboard() {
+  let data; try { data = await api('GET', '/api/teams'); } catch { return; }
+  const first = state.onboarded === false;
+  dlg.innerHTML = `<form method="dialog" id="obf"><h3>🏢 원하는 업무를 선택하세요</h3>
+    <p class="mute">고른 업무에 맞는 AI 직원 팀을 꾸리고, GitHub 공개 에이전트 모음(${data.catalog.count}종 · MIT)에서 각 직원에게 맞는 기능을 자동으로 가져와 저장합니다.${first ? '' : ' <b>지금 직원들은 새 팀으로 교체됩니다.</b>'}</p>
+    <div class="teams">${data.teams.map(t => `<button type="button" class="team" data-id="${t.id}"><span class="em">${t.emoji}</span><b>${esc(t.title)}</b><span class="mute">${esc(t.desc)}</span><span class="roles">${t.roles.map(esc).join(' · ')}</span></button>`).join('')}</div>
+    <label>목록에 없으면 직접 입력</label><div class="row"><input name="custom" maxlength="100" placeholder="예: 웹툰 제작, 논문 작성, 카페 창업 준비"><button class="btn primary" value="ok">이 업무로 시작</button></div>
+    <div class="actions"><button type="button" class="btn" id="obSkip">${first ? '건너뛰기 (기본 직원으로 시작)' : '취소'}</button></div></form>`;
+  if (!dlg.open) dlg.showModal();
+  const go = async body => { dlg.querySelectorAll('button').forEach(b => b.disabled = true); toast('팀을 꾸리는 중이에요…');
+    try { const r = await api('POST', '/api/onboard', body); dlg.close(); document.body.dataset.tab = 'agents'; toast(r.message); } catch { dlg.querySelectorAll('button').forEach(b => b.disabled = false); } };
+  dlg.querySelector('.teams').onclick = e => { const b = e.target.closest('.team'); if (b) go({ teamId: b.dataset.id }); };
+  $('#obf').onsubmit = e => { e.preventDefault(); const v = $('#obf').custom.value.trim(); if (v) go({ custom: v }); };
+  $('#obSkip').onclick = async () => { if (first) await api('POST', '/api/onboard', { skip: true }); dlg.close(); };
+}
+function editAgent(a) {
+  const look = { ...(a ? a.look : { hair: state.agents.length % 8, cloth: (state.agents.length + 3) % 8, style: state.agents.length % 5 }) };
+  const sw = (key, list, isTxt) => `<div class="looks" data-key="${key}">${list.map((c, i) => `<button type="button" data-i="${i}" class="${isTxt ? 'txt' : ''}" style="${isTxt ? '' : 'background:' + c}">${isTxt ? c : ''}</button>`).join('')}</div>`;
+  dlg.innerHTML = `<form method="dialog" id="af"><h3>${a ? '직원 편집' : '직원 채용'}</h3>
+    <div class="row"><img id="aPrev" width="72" height="72" style="image-rendering:pixelated" alt=""><div style="flex:1"><label>이름</label><input name="name" maxlength="20" value="${esc(a ? a.name : '')}" required></div></div>
+    <label>역할</label><input name="role" maxlength="60" value="${esc(a ? a.role : '')}" placeholder="예: 프론트엔드 개발">
+    <label>어떤 에이전트인가요? (하는 일을 적어 주세요)</label><textarea name="about" maxlength="500" style="min-height:56px" placeholder="예: 영화 시나리오를 쓰는 작가 / 쇼핑몰 상세페이지 카피 담당 / 파이썬 데이터 분석가">${esc(a ? a.about || '' : '')}</textarea>
+    ${a ? `<label>📚 GitHub에서 가져온 기능 (${(a.skills || []).length}개)</label><div class="log" id="skl" style="max-height:150px">${a.skillState === 'loading' ? '<div class="mute">⏳ 가져오는 중…</div>' : (a.skills || []).map(k => `<div><b>${esc(k.name)}</b> <span class="mute">${esc(k.repo)} · ${esc(k.license || '')}</span><br><span class="mute">${esc((k.desc || '').slice(0, 110))}</span><br><button type="button" class="btn sm" data-view="${k.file}">내용 보기</button> <button type="button" class="btn sm" data-del="${k.file}">삭제</button></div>`).join('') || '<div class="mute">저장된 기능이 없어요.</div>'}</div>
+    ${a.skillNote ? `<div class="mute">${esc(a.skillNote)}</div>` : ''}<button type="button" class="btn sm" id="aLearn" style="margin-top:6px">🔄 위 설명으로 GitHub에서 다시 찾기</button>`
+    : `<label class="chk" style="margin-top:6px"><input type="checkbox" name="learn" checked>GitHub 공개 에이전트 모음에서 관련 기능을 찾아 자동으로 저장</label>`}
+    <label>일일 사용량 배분 (비율 · 예: A 70, B 30)</label><input name="share" type="number" min="0" max="1000" value="${a ? a.share : 20}">
+    <label>모델 (선택 · 비우면 기본값)</label><input name="model" maxlength="60" value="${esc(a ? a.model : '')}" placeholder="예: sonnet, opus, haiku">
+    <label>머리 모양</label>${sw('style', Office.STYLES, true)}<label>머리 색</label>${sw('hair', Office.HAIR)}<label>옷 색</label>${sw('cloth', Office.CLOTH)}
+    <div class="actions">${a ? `<button type="button" class="btn danger" id="aDel">퇴사</button><button type="button" class="btn" id="aOff">${a.off ? '복귀시키기' : '휴가 보내기'}</button>` : ''}
+      <button type="button" class="btn" data-close>취소</button><button class="btn primary" value="ok">저장</button></div></form>`;
+  const paint = () => { $('#aPrev').src = avatar(look); dlg.querySelectorAll('.looks').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.i === look[g.dataset.key]))); };
+  dlg.querySelectorAll('.looks').forEach(g => g.onclick = e => { const b = e.target.closest('button'); if (b) { look[g.dataset.key] = +b.dataset.i; paint(); } });
+  paint(); dlg.showModal(); const f = $('#af');
+  f.onsubmit = async e => {
+    if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
+    const body = { name: f.name.value, role: f.role.value, about: f.about.value, share: +f.share.value, model: f.model.value, look }; if (!a) body.learn = f.learn.checked;
+    await (a ? api('PATCH', '/api/agents/' + a.id, body) : api('POST', '/api/agents', body)); dlg.close(); if (!a && body.learn) toast('채용했어요. GitHub에서 관련 기능을 가져옵니다 📚');
+  };
+  if (a) {
+    $('#aLearn').onclick = async () => { await api('PATCH', '/api/agents/' + a.id, { role: f.role.value, about: f.about.value }); await api('POST', '/api/agents/' + a.id + '/skills'); dlg.close(); toast('GitHub에서 관련 기능을 찾는 중이에요 📚'); };
+    $('#skl').onclick = async e => {
+      const v = e.target.dataset.view, d = e.target.dataset.del;
+      if (v) { const k = await api('GET', '/api/agents/' + a.id + '/skills/' + v); dlg.innerHTML = `<h3>📚 ${esc(k.name)}</h3><p class="mute">출처: github.com/${esc(k.repo)} (${esc(k.license || '')}) · ${esc(k.path)}</p><div class="log"><div>${esc(k.text)}</div></div><div class="actions"><button class="btn primary" data-close>닫기</button></div>`; }
+      if (d && confirm('이 기능을 삭제할까요?')) { await api('DELETE', '/api/agents/' + a.id + '/skills/' + d); e.target.closest('div').remove(); }
+    };
+    $('#aDel').onclick = async () => { if (confirm(`${a.name}을(를) 퇴사 처리할까요?`)) { await api('DELETE', '/api/agents/' + a.id); dlg.close(); } };
+    $('#aOff').onclick = async () => { await api('PATCH', '/api/agents/' + a.id, { off: !a.off }); dlg.close(); };
+  }
+}
+
+Office.init($('#office'), $('#overlay'), a => { if (a.taskId) openTask(a.taskId); else { document.body.dataset.tab = 'agents'; } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+token ? start() : showLogin();

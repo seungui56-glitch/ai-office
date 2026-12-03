@@ -1,0 +1,25 @@
+{
+  "name": "ai-office",
+  "version": "2.2.0",
+  "description": "AI 오피스 — 도트 사무실에서 일하는 AI 직원들",
+  "author": "AI Office",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "node server.js",
+    "app": "electron .",
+    "exe": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.aioffice.app",
+    "productName": "AI Office",
+    "asar": false,
+    "files": ["server.js", "lib/**", "public/**", "scripts/**", "desktop/**", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "icon": "desktop/icon.ico", "signAndEditExecutable": false },
+    "portable": { "artifactName": "AI-Office.exe" }
+  }
+}

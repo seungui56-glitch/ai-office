@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffd9e2">
+<title>AI 오피스</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-tab="tasks" data-left="feed">
+<div id="login" hidden>
+  <form id="loginForm" class="card">
+    <img id="loginIcon" alt="" width="96" height="96">
+    <h1>AI 오피스</h1>
+    <p>비밀번호를 입력하세요</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+    <button class="btn primary">출근하기</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="logo">🏢 AI 오피스</div>
+    <div id="hdDay" class="chip"></div>
+    <div class="usage" title="오늘 전체 사용량">
+      <span id="hdUsageTxt"></span>
+      <div class="bar"><u id="hdUsageBar"></u></div>
+    </div>
+    <div id="hdReset" class="chip"></div>
+    <div id="conn" class="dot" title="연결 상태"></div>
+  </header>
+
+  <main>
+    <section id="left">
+      <div id="officeBox">
+        <div id="officeWrap">
+          <canvas id="office" width="480" height="320"></canvas>
+          <div id="overlay"></div>
+        </div>
+      </div>
+      <div id="leftPanel" class="panel">
+        <div id="leftTabs"><button type="button" data-left="feed">📢 실시간 보고</button><button type="button" data-left="board">🗂 칸반 보드</button></div>
+        <div id="feed"></div>
+        <div id="board"></div>
+      </div>
+    </section>
+
+    <section id="right">
+      <form id="quick" class="panel">
+        <input id="qTitle" placeholder="업무 지시를 입력하세요 (예: 로그인 버그 고치기)" maxlength="200" autocomplete="off">
+        <div class="row">
+          <select id="qAgent" aria-label="담당 직원"></select>
+          <label class="chk" title="직원들이 먼저 회의해서 일을 나눈 뒤 진행해요"><input type="checkbox" id="qMeet">회의</label>
+          <button type="button" class="btn" id="qMore">상세</button>
+          <button class="btn primary">지시 ▶</button>
+        </div>
+      </form>
+      <div id="decisions"></div>
+      <nav id="tabs">
+        <button data-tab="tasks">📋 할 일</button>
+        <button data-tab="board" class="only-mobile">🗂 보드</button>
+        <button data-tab="feed" class="only-mobile">📢 보고</button>
+        <button data-tab="agents">🧑‍💻 직원</button>
+        <button data-tab="settings">⚙️ 설정</button>
+      </nav>
+      <div id="tasks" class="sec-tasks"></div>
+      <div id="agents" class="sec-agents"></div>
+      <form id="settings" class="sec-settings panel"></form>
+    </section>
+  </main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast"></div>
+<script src="office.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+{
+ "version": "2.2.0",
+ "files": [
+  {
+   "p": "server.js",
+   "h": "b175ba806256dd16743e092b0d6a87446d341ba9d27feaf38f0059a29fee0b74",
+   "n": 75778
+  },
+  {
+   "p": "package.json",
+   "h": "2c05d188fb2c088a1d36dcae7d9819c126fe816ae0b2d0fd7800382bd26d1a08",
+   "n": 765
+  },
+  {
+   "p": "start.bat",
+   "h": "692f154bbb7a1da7cd4974bd4e19e08530c2b82cb71252f8e0c9f414f35a53f5",
+   "n": 835
+  },
+  {
+   "p": "README.md",
+   "h": "ad893d53343886fd3b64571e08bef3802e4bed88dc357ad26e155a2f363239a8",
+   "n": 10083
+  },
+  {
+   "p": "lib/catalog.json",
+   "h": "2f36a41388f076de5bfeac064b382c86c2eb5d49f577b6a6c37af326ac006829",
+   "n": 147847
+  },
+  {
+   "p": "lib/skills.js",
+   "h": "361ef55a4a50c17484d2460f04b2daf9f72bf259c398e6c90a20ce18ba2e036a",
+   "n": 16665
+  },
+  {
+   "p": "lib/telegram.js",
+   "h": "10a5a3d5ae0cbd527c3758d0ac5a22f25a94538e1d810d8296575b382fb00978",
+   "n": 3084
+  },
+  {
+   "p": "lib/updater.js",
+   "h": "d7a4125b8ea93f4cc39526bda9bc819367fb1bec4d3502d41a641333c4ca971b",
+   "n": 3610
+  },
+  {
+   "p": "lib/usage.js",
+   "h": "00034eec2f4f01ede40752ee0f33b4ac2b944441eff2a5e78086f1480c6bc6c0",
+   "n": 5371
+  },
+  {
+   "p": "public/app.js",
+   "h": "c37dd4bd230bd4b199c6780b238fd30fcd8fe0dfba688306d79ea2134438ef1d",
+   "n": 37860
+  },
+  {
+   "p": "public/fonts/Galmuri11-Bold.woff2",
+   "h": "8643094f395aa2dbad6bc4385cc043314801eaec2e759d549435ec8ac4f2d078",
+   "n": 166632
+  },
+  {
+   "p": "public/fonts/Galmuri11.woff2",
+   "h": "f467d1b10e6b88dfa8399c9f93b38c7643e050abfe4fc15800ac0b000f5a57d6",
+   "n": 504736
+  },
+  {
+   "p": "public/icon-192.png",
+   "h": "53e4f006a7628560b0bd6adf09418d1f8b4e5b8123b0005d926e3776ad5bbbcb",
+   "n": 2273
+  },
+  {
+   "p": "public/icon-512.png",
+   "h": "e29b9c2d9b93ee16c5a914672f37bb0d9f6e3bc21f776ad249e41ebd4fea2b91",
+   "n": 7994
+  },
+  {
+   "p": "public/index.html",
+   "h": "c4894dd3471aad1ea7c2f22666c2a7bdc1d3c1ad69362c4d1ec79065873e0ab9",
+   "n": 3018
+  },
+  {
+   "p": "public/manifest.webmanifest",
+   "h": "d8edc0fa9ad72f6f73c71411893e863d611ddb135dbdaec1d806e639d4659f56",
+   "n": 274
+  },
+  {
+   "p": "public/office.js",
+   "h": "685060fb7287b6032eca6b475952005d880114c05e4577f5285f9ad70582642c",
+   "n": 24100
+  },
+  {
+   "p": "public/style.css",
+   "h": "a17060a1407f41884ffd0cf89b746e6f202593bc8187a53be9593924c3fadbb8",
+   "n": 13823
+  },
+  {
+   "p": "public/sw.js",
+   "h": "192565c63729b6a7f3e0c2f370fd35f111bd6f258a4326358bd26a6b005aaa1d",
+   "n": 263
+  },
+  {
+   "p": "scripts/build-catalog.js",
+   "h": "eeb863de72062cd776eb59436e8cfd9415f322245cb180216d07740ea64d2e69",
+   "n": 2326
+  },
+  {
+   "p": "scripts/keep-awake.ps1",
+   "h": "12296c033ab30cc19d49b8b4b1563623e5ce221d2c088709e541bcffef59926f",
+   "n": 518
+  },
+  {
+   "p": "scripts/make-update.js",
+   "h": "031903f239ddde4312a602a3b2ba704bc1f49aa4f8fb5f3c85d2e788207ac1f2",
+   "n": 897
+  },
+  {
+   "p": "scripts/windows-setup.ps1",
+   "h": "43b4a998b897adc8155031a00c9a5ac8f1efa83ddfbeac807816096bbd79bdce",
+   "n": 2351
+  }
+ ]
+}

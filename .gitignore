@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+AI-Office-data/
+*.apk
+*.idsig
+android/build/
+android/keystore.jks
