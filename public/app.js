@@ -13,7 +13,7 @@ let onboardShown = false, full = null, cur = store.get('company') || '';
 function scope() {
   if (!full.companies.some(c => c.id === cur)) cur = full.companies[0].id;
   const mine = x => x.companyId === cur;
-  state = { ...full, agents: full.agents.filter(mine), tasks: full.tasks.filter(mine), feed: full.feed.filter(x => !x.companyId || mine(x)), decisions: full.decisions.filter(mine) };
+  state = { ...full, theme: full.companies.find(c => c.id === cur).theme, agents: full.agents.filter(mine), tasks: full.tasks.filter(mine), feed: full.feed.filter(x => !x.companyId || mine(x)), decisions: full.decisions.filter(mine) };
 }
 function pickCompany(id) { cur = id; store.set('company', id); lastFeedId = null; scope(); render(); }
 function renderCompanies() {
@@ -23,10 +23,10 @@ function renderCompanies() {
 }
 $('#companies').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.add) openOnboard({ newCompany: true }); else if (b.dataset.manage) openCompanies(); else pickCompany(b.dataset.id); };
 function openCompanies() {
-  const row = c => `<div class="corow" data-id="${c.id}"><input name="name" maxlength="20" value="${esc(c.name)}" aria-label="회사 이름"><input name="share" type="number" min="0" max="1000" value="${c.share}" aria-label="사용량 몫"><span class="pc"></span><button type="button" class="btn sm danger" data-del="${c.id}" ${full.companies.length < 2 ? 'disabled' : ''}>삭제</button></div>`;
+  const row = c => `<div class="corow" data-id="${c.id}"><input name="name" maxlength="20" value="${esc(c.name)}" aria-label="회사 이름"><input name="share" type="number" min="0" max="1000" value="${c.share}" aria-label="사용량 몫"><span class="pc"></span><select name="theme" aria-label="사무실 디자인">${Office.THEMES.map(t => `<option value="${t.id}" ${t.id === c.theme ? 'selected' : ''}>${t.name}</option>`).join('')}</select><button type="button" class="btn sm danger" data-del="${c.id}" ${full.companies.length < 2 ? 'disabled' : ''}>삭제</button></div>`;
   dlg.innerHTML = `<form method="dialog" id="cof"><h3>🏢 회사 · Claude 사용량 나누기</h3>
     <p class="mute">회사마다 전체 Claude 사용량 중 몇 %를 쓸지 적으세요. 합이 100이 아니어도 비율대로 나눕니다(예: 70 과 30). 회사 안에서는 다시 직원별 배분대로 나뉩니다.</p>
-    <div class="corow head"><span>회사 이름</span><span>사용량 몫</span><span>실제 비율</span><span></span></div>
+    <div class="corow head"><span>회사 이름</span><span>사용량 몫</span><span>실제 비율</span><span>사무실 디자인</span><span></span></div>
     ${full.companies.map(row).join('')}
     <div class="split" id="coSplit" style="margin-top:8px"></div>
     <div class="actions"><button type="button" class="btn" id="coAdd">＋ 회사 추가</button><button type="button" class="btn" data-close>취소</button><button class="btn primary" value="ok">저장</button></div></form>`;
@@ -39,7 +39,7 @@ function openCompanies() {
   f.onclick = async e => { const id = e.target.dataset.del; if (!id) return; const c = full.companies.find(c => c.id === id);
     if (confirm(`${c.name} 회사를 삭제할까요? 이 회사의 직원 ${c.agents}명과 업무가 모두 지워집니다.`)) { await api('DELETE', '/api/companies/' + id); dlg.close(); } };
   f.onsubmit = async e => { if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
-    await api('PATCH', '/api/companies', { companies: [...f.querySelectorAll('.corow[data-id]')].map(r => ({ id: r.dataset.id, name: r.querySelector('[name=name]').value, share: +r.querySelector('[name=share]').value })) }); dlg.close(); toast('회사별 사용량을 저장했어요'); };
+    await api('PATCH', '/api/companies', { companies: [...f.querySelectorAll('.corow[data-id]')].map(r => ({ id: r.dataset.id, name: r.querySelector('[name=name]').value, share: +r.querySelector('[name=share]').value, theme: r.querySelector('[name=theme]').value })) }); dlg.close(); toast('회사별 사용량을 저장했어요'); };
 }
 let actx = null;
 function chime(kind) {

@@ -75,6 +75,7 @@ try {
 S.decisions = S.decisions || [];
 // 회사(분야별 팀) — 예전 데이터는 회사 하나로 옮긴다
 if (!Array.isArray(S.companies) || !S.companies.length) S.companies = [{ id: uid(), name: '회사1', project: S.project || '', share: 100 }];
+for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);
 for (const x of [...S.agents, ...S.tasks]) if (!S.companies.some(c => c.id === x.companyId)) x.companyId = S.companies[0].id;
 for (const a of S.agents) if (a.skillState === 'loading') a.skillState = (a.skills || []).length ? 'ok' : 'none';
 for (const t of S.tasks) { // 서버가 꺼졌다 켜진 경우: 하던 일은 이어서 하도록
@@ -98,6 +99,14 @@ function resetMinutes() { const m = /^(\d{1,2}):(\d{2})$/.exec(S.settings.resetT
 const budgetDay = (now = Date.now()) => ymd(new Date(now - resetMinutes() * 60000));
 function nextReset(now = Date.now()) { const d = new Date(now), rm = resetMinutes(); d.setHours(Math.floor(rm / 60), rm % 60, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); }
 const activeAgents = () => S.agents.filter(a => !a.off);
+const THEME_IDS = ['cozy', 'tech', 'film', 'studio', 'game', 'market', 'writing', 'research', 'data', 'shop'];
+const TEAM_THEME = { app: 'tech', web: 'tech', film: 'film', youtube: 'studio', game: 'game', marketing: 'market', writing: 'writing', research: 'research', data: 'data', shop: 'shop' };
+// 직접 입력한 업무는 글에서 분위기를 짐작한다
+function guessTheme(text) {
+  const t = String(text || '');
+  const m = [[/게임/, 'game'], [/영화|드라마|촬영|시나리오|영상 ?제작/, 'film'], [/유튜브|방송|sns|콘텐츠|웹툰|만화|음악|팟캐스트/i, 'studio'], [/마케팅|홍보|광고|브랜드/, 'market'], [/쇼핑|판매|스토어|창업|카페|가게/, 'shop'], [/데이터|통계|ai|인공지능/i, 'data'], [/리서치|조사|연구|논문|보고서|투자|법률/, 'research'], [/글|책|출판|소설|번역|작가/, 'writing'], [/앱|웹|개발|코딩|프로그램|사이트|서버/, 'tech']].find(([re]) => re.test(t));
+  return m ? m[1] : 'cozy';
+}
 const compOf = id => S.companies.find(c => c.id === id) || S.companies[0];
 const compShare = c => Math.max(0, +c.share || 0) / (S.companies.reduce((s, x) => s + Math.max(0, +x.share || 0), 0) || 1); // 전체 사용량 중 이 회사 몫
 const team = cid => S.agents.filter(a => a.companyId === cid);
@@ -254,6 +263,7 @@ async function onboard(b) {
   const title = tpl ? tpl.title : custom;
   if (isNew) { c = { id: uid(), name: str(b.name, 20).trim() || `회사${S.companies.length + 1}`, project: title, share: num(b.share, 0, 1000, 50) }; S.companies.push(c); }
   else { c.project = title; if (b.name != null && str(b.name, 20).trim()) c.name = str(b.name, 20).trim(); }
+  c.theme = tpl ? TEAM_THEME[tpl.id] : guessTheme(custom); // 분야에 맞는 사무실 디자인
   for (const a of team(c.id)) fs.rmSync(skillDir(a), { recursive: true, force: true });
   const share = Math.round(100 / members.length);
   const fresh = members.map(m => ({ id: uid(), companyId: c.id, name: m.name, role: m.role, about: m.about || '', share, model: '', look: m.look, used: 0, skills: [], skillState: 'loading' }));
@@ -851,7 +861,7 @@ async function api(req, res, url) {
   if (p === '/api/onboard' && m === 'POST') { const r = await onboard(await readBody(req)); return json(res, 200, typeof r === 'string' ? { ok: true, message: r } : { ok: true, ...r }); }
   if (p === '/api/companies' && m === 'PATCH') { // 여러 회사의 이름·사용량 몫을 한 번에 저장
     const b = await readBody(req);
-    for (const x of Array.isArray(b.companies) ? b.companies : []) { const c = S.companies.find(c => c.id === x.id); if (!c) continue; if (x.name != null && str(x.name, 20).trim()) c.name = str(x.name, 20).trim(); if (x.share != null) c.share = num(x.share, 0, 1000, c.share); }
+    for (const x of Array.isArray(b.companies) ? b.companies : []) { const c = S.companies.find(c => c.id === x.id); if (!c) continue; if (x.name != null && str(x.name, 20).trim()) c.name = str(x.name, 20).trim(); if (x.share != null) c.share = num(x.share, 0, 1000, c.share); if (THEME_IDS.includes(x.theme)) c.theme = x.theme; }
     if (!S.companies.some(c => c.share > 0)) S.companies[0].share = 100;
     save(); broadcast(); setTimeout(tick, 200); return json(res, 200, { ok: true });
   }
