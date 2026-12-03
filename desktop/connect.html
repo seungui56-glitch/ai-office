@@ -1,0 +1,34 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>AI 오피스</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<style>
+body{margin:0;font:15px/1.6 "Malgun Gothic",sans-serif;background:#ffe9ee;color:#4a3340;display:flex;min-height:100vh;align-items:center;justify-content:center}
+main{background:#fff;border-radius:18px;padding:28px 32px;max-width:520px;width:calc(100% - 64px);box-shadow:0 8px 30px #e7a9b955}
+h1{font-size:22px;margin:0 0 6px}p{margin:6px 0;color:#7a6470}
+.card{border:2px solid #f6cfd9;border-radius:14px;padding:16px;margin-top:16px}
+.card h2{font-size:16px;margin:0 0 4px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;background:#ff8fab;color:#fff;cursor:pointer;margin-top:10px}
+button:hover{background:#ff7499}
+input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:2px solid #f6cfd9;border-radius:10px;margin-top:8px}
+#err{color:#d6336c;font-weight:700;min-height:1.4em;margin-top:8px}
+small{color:#9a8590}
+</style></head><body><main>
+<h1>🏢 AI 오피스를 어떻게 쓸까요?</h1>
+<p>사무실은 <b>한 대의 PC</b>에서만 돌아가고, 다른 기기는 그 사무실에 접속해서 같은 화면을 실시간으로 봅니다.</p>
+<div id="err"></div>
+<div class="card"><h2>① 이 PC를 본사로 사용</h2>
+<p>AI 직원들이 이 PC에서 일합니다. 처음 쓰는 PC, 계속 켜 둘 PC에서 고르세요.</p>
+<button id="host">이 PC에서 사무실 열기</button></div>
+<div class="card"><h2>② 다른 PC의 사무실에 접속</h2>
+<p>본사 PC에서 <b>메뉴 → 다른 기기 접속 정보</b>에 나오는 주소를 적으세요. 회사·직원·업무가 실시간으로 똑같이 보입니다.</p>
+<input id="url" placeholder="예: http://192.168.0.10:8787" spellcheck="false">
+<button id="join">이 주소로 접속</button><br>
+<small>같은 와이파이면 192.168… 주소, 밖에서는 Tailscale의 100.… 주소를 씁니다.</small></div>
+</main><script>
+const q = new URLSearchParams(location.search);
+if (q.get('err')) document.getElementById('err').textContent = q.get('err');
+if (q.get('url')) document.getElementById('url').value = q.get('url');
+document.getElementById('host').onclick = () => officeShell.choose({ mode: 'host' });
+const join = () => { let u = document.getElementById('url').value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/:\d+/.test(u.replace(/^https?:\/\//i, '')) && /^http:/i.test(u)) u = u.replace(/\/+$/, '') + ':8787'; officeShell.choose({ mode: 'remote', url: u }); };
+document.getElementById('join').onclick = join;
+document.getElementById('url').onkeydown = e => { if (e.key === 'Enter') join(); };
+</script></main></body></html>

@@ -70,12 +70,24 @@ $('#loginForm').onsubmit = async e => {
   try { const j = await api('POST', '/api/login', { password: $('#pw').value }); token = j.token; store.set('token', token); start(); }
   catch (err) { $('#loginErr').textContent = err.message; }
 };
+let lastSeen = 0, watch = null;
+function connect() {
+  if (es) es.close();
+  lastSeen = Date.now();
+  es = new EventSource('/api/events?t=' + encodeURIComponent(token));
+  es.onmessage = ev => { lastSeen = Date.now(); $('#conn').classList.add('on'); full = JSON.parse(ev.data); scope(); render(); };
+  es.addEventListener('ping', () => { lastSeen = Date.now(); });
+  es.onerror = () => { $('#conn').classList.remove('on'); fetch('/api/state', { headers: { 'x-token': token } }).then(r => { if (r.status === 401) showLogin(); }).catch(() => {}); };
+}
 function start() {
   $('#login').hidden = true; $('#app').hidden = false;
-  if (es) es.close();
-  es = new EventSource('/api/events?t=' + encodeURIComponent(token));
-  es.onmessage = ev => { $('#conn').classList.add('on'); full = JSON.parse(ev.data); scope(); render(); };
-  es.onerror = () => { $('#conn').classList.remove('on'); fetch('/api/state', { headers: { 'x-token': token } }).then(r => { if (r.status === 401) showLogin(); }).catch(() => {}); };
+  connect();
+  // 휴대폰이 화면을 껐다 켜거나 와이파이가 바뀌면 실시간 연결이 조용히 끊길 수 있어, 끊긴 걸 알아채고 다시 잇는다
+  if (!watch) {
+    watch = setInterval(() => { if (!$('#app').hidden && Date.now() - lastSeen > 60000) connect(); }, 10000);
+    const wake = () => { if (!$('#app').hidden && !document.hidden && (es.readyState !== 1 || Date.now() - lastSeen > 30000)) connect(); };
+    document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('focus', wake);
+  }
 }
 
 // ── 렌더 ──

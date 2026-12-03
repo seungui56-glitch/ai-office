@@ -803,7 +803,7 @@ function broadcast() {
   if (bTimer) return;
   bTimer = setTimeout(() => { bTimer = null; if (!clients.size) return; const msg = `data: ${JSON.stringify(view())}\n\n`; for (const c of clients) c.write(msg); }, 250);
 }
-setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
+setInterval(() => { for (const c of clients) c.write('event: ping\ndata: 1\n\n'); }, 25000);
 
 // ───────────────────────── HTTP ─────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };

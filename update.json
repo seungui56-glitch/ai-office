@@ -1,14 +1,14 @@
 {
- "version": "2.4.0",
+ "version": "2.5.0",
  "files": [
   {
    "p": "server.js",
-   "h": "4f5aaf09de00f939327ab3286702cbd9d8583c1737a427408cebacdbea973340",
-   "n": 82022
+   "h": "5b18166bc18354c125eaa407ae6ba0e491e6f9f46f6d82cb557b4690e6ac91cc",
+   "n": 82036
   },
   {
    "p": "package.json",
-   "h": "4ea34d259e6b8d2e38d1de77235cdd7a6577246252c5ab580546084e3bb92e6c",
+   "h": "7c0c36bc96139c983f7e896909c78d9c9db456a66ce6ec13808918aff95d0975",
    "n": 765
   },
   {
@@ -18,8 +18,8 @@
   },
   {
    "p": "README.md",
-   "h": "02d46a32cf2b0a42703cdd3270ae6b1295e521387a2ee3ec7690cec4620f8c35",
-   "n": 10866
+   "h": "c0f913c9228beb0c8bd93902af14dfe0f7f61ad0ef84e83dd7e1cfc9107747ff",
+   "n": 11263
   },
   {
    "p": "lib/catalog.json",
@@ -48,8 +48,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "2087cb73ebd40aa7c4c24c536eeb424b65242477ae3b93427b512129b8a73785",
-   "n": 44075
+   "h": "151c9a91d11284c0200e6a35d6d1a929c371ef9d104752d223e08cbc76f06590",
+   "n": 44811
   },
   {
    "p": "public/fonts/Galmuri11-Bold.woff2",
