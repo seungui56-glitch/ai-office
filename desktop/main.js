@@ -132,9 +132,9 @@ function showChooser(err) {
   ensureWin();
   win.loadFile(path.join(__dirname, 'connect.html'), { query: { err: typeof err === 'string' ? err : '', url: mode && (mode.code || mode.url) || '' } });
 }
-let retried = false, resolving = false;
+let retried = false, resolving = false, waitTimer = null, waits = 0;
 async function loadOffice(again) {
-  ensureWin();
+  ensureWin(); clearTimeout(waitTimer);
   if (mode.mode !== 'remote') return win.loadURL(`http://localhost:${PORT}/#t=` + crypto.createHash('sha256').update('ai-office:' + password()).digest('hex')); // 본사 창은 로그인·기기 허용 없이 바로 들어간다
   if (mode.code && (again || !mode.url)) { // 사무실 코드로 지금 주소를 찾는다 (본사 PC를 켤 때마다 주소가 바뀜)
     if (resolving) return; resolving = true;
@@ -143,6 +143,15 @@ async function loadOffice(again) {
     if (!url) return showChooser(err ? '아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 아이디의 사무실을 찾지 못했어요. 본사 PC가 켜져 있는지, 아이디가 맞는지 확인하세요. 처음이라면 "이 PC에서 시작"을 누르세요.');
     if (again && url === mode.url && !retried && win.webContents.getURL().startsWith(url)) return; // 주소는 그대로 — 잠깐 끊긴 것이니 화면이 알아서 다시 잇는다
     mode.url = url; writeMode(mode);
+  }
+  if (mode.code) { // 주소가 실제로 열리는지 먼저 본다 — 본사가 방금 켜졌거나 꺼져 있으면 오류 화면(Error 1033) 대신 기다렸다가 다시 찾는다
+    if (!(await TUN.alive(mode.url))) {
+      const m0 = mode; mode.url = ''; writeMode(mode);
+      if (++waits > 40) { waits = 0; return showChooser('본사 PC에 연결하지 못했어요. 본사 PC에서 AI 오피스가 켜져 있고 "연동 준비 완료"로 나오는지 확인한 뒤 다시 눌러 주세요.'); }
+      showChooser('본사 PC에 연결하는 중이에요… 본사가 방금 켜졌다면 1분쯤 걸릴 수 있어요. 자동으로 다시 시도합니다. (' + waits + ')');
+      waitTimer = setTimeout(() => { if (mode === m0) loadOffice(true); }, 6000); return;
+    }
+    waits = 0;
   }
   // 아이디로 찾은 주소에는, 진짜 내 사무실임을 확인한 뒤에만 로그인 정보를 넘긴다 (남이 같은 아이디로 가짜 주소를 올려도 넘어가지 않게)
   let pass = !!mode.token && !mode.code;
