@@ -204,11 +204,26 @@ if (store.get('left')) document.body.dataset.left = store.get('left');
 
 // ── 결정함: 직원이 물어본 것 / 실패 / 병합 충돌 ──
 function renderDevReq() {
-  const box = $('#devreq'), list = (full.devices || []).filter(d => !d.approved), key = list.map(d => d.id).join();
-  if (box._k === key) return; if (list.length && key !== '' && box._k !== undefined && list.some(d => !(box._k || '').includes(d.id))) chime('ask'); box._k = key;
-  box.innerHTML = list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
+  const box = $('#devreq'), list = (full.devices || []).filter(d => !d.approved), n = full.internet || {}, sid = (full.settings || {}).officeId || '';
+  // 본사 화면(이 PC)에서 아직 아이디를 안 정했으면 맨 위에 바로 정할 수 있게 보여 준다
+  const host = ['localhost', '127.0.0.1'].includes(location.hostname), idMode = !host || store.get('idHide') === '1' ? '' : !sid ? 'ask' : n.status !== 'on' ? 'wait' : store.get('idOk') === sid ? '' : 'ok';
+  const key = list.map(d => d.id).join() + '|' + idMode + '|' + (idMode === 'ask' ? n.idError || '' : idMode === 'wait' ? (n.status || '') + (n.error || '') : sid + (n.error || ''));
+  if (box._k === key) return; if (box._k !== undefined && list.some(d => !box._k.includes(d.id))) chime('ask'); box._k = key;
+  const idBox = idMode === 'ask' ? `<form class="dec" id="idForm"><b>🔗 다른 PC·휴대폰과 연동하기</b><div class="q">사무실 아이디를 정하세요. 다른 기기에 같은 아이디를 넣으면 이 사무실로 연결됩니다.${n.idError ? '\n⚠️ ' + esc(n.idError) : ''}</div><div class="row"><input name="oid" placeholder="아이디 (6자 이상 · 영문 소문자, 숫자, 한글)" maxlength="30" autocomplete="off" spellcheck="false"><button class="btn primary">정하기</button><button type="button" class="btn" data-idhide="1">나중에</button></div></form>`
+    : idMode === 'wait' ? `<div class="dec"><b>🔗 아이디 "${esc(sid)}" 연동 준비 중…</b><div class="q">${n.status === 'error' ? '⚠️ ' + esc(n.error) : '처음에는 연결 프로그램을 내려받느라 1분쯤 걸려요. ' + esc(n.error || '')}</div></div>`
+    : idMode === 'ok' ? n.error ? `<div class="dec"><b>⚠️ 아이디 "${esc(sid)}" 연동에 문제가 있어요</b><div class="q">${esc(n.error)}\n인터넷 연결을 확인하세요. 몇 시간마다 자동으로 다시 시도합니다.</div></div>` : `<div class="dec"><b>✅ 연동 준비 완료</b><div class="q">이제 다른 PC·휴대폰에서 아이디 "${esc(sid)}" 를 넣고 "이미 있는 사무실에 연결하기"를 누르세요.\n연결 요청이 오면 여기에 "허용" 버튼이 나타납니다.</div><div class="row"><button class="btn" data-idok="${esc(sid)}">확인</button></div></div>` : '';
+  box.innerHTML = idBox + list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
 }
-$('#devreq').addEventListener('click', async e => { const b = e.target.closest('[data-dev]'); if (b) await api('POST', '/api/devices/' + b.dataset.dev, { action: b.dataset.act }); });
+$('#devreq').addEventListener('click', async e => {
+  const b = e.target.closest('[data-dev]'); if (b) return api('POST', '/api/devices/' + b.dataset.dev, { action: b.dataset.act });
+  if (e.target.dataset.idhide) { store.set('idHide', '1'); toast('설정 탭의 "아이디로 기기 연동"에서 언제든 정할 수 있어요'); renderDevReq(); }
+  if (e.target.dataset.idok) { store.set('idOk', e.target.dataset.idok); renderDevReq(); }
+});
+$('#devreq').addEventListener('submit', async e => {
+  e.preventDefault(); const v = e.target.oid.value.trim().toLowerCase();
+  if (!/^[a-z0-9가-힣_-]{6,30}$/.test(v)) return toast('아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 로 정해 주세요');
+  await api('PATCH', '/api/settings', { officeId: v }); settingsDrawn = false;
+});
 function renderDecisions() {
   const box = $('#decisions'), list = state.decisions || [], key = list.map(d => d.id).join();
   if (knownDec !== null && list.some(d => !knownDec.includes(d.id))) chime('ask');

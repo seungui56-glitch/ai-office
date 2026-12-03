@@ -1,5 +1,5 @@
 {
- "version": "2.7.0",
+ "version": "2.7.1",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "7d37355d193ff54a274f55c6818557dbcdbacf93558be76040f29aef221a7546",
+   "h": "b4e162412c445aae7c762d5d1824f24ee24308e84c7db3a5a457d23cfdb605c4",
    "n": 765
   },
   {
@@ -38,8 +38,8 @@
   },
   {
    "p": "lib/tunnel.js",
-   "h": "f54a81d1988a4e9f2264d7fca5d4f0053680d954488b77b5f3224e49561a97a2",
-   "n": 5799
+   "h": "698678001bbda1ca93e8d2d278f05401d79232a01529eff910981c2500336538",
+   "n": 5938
   },
   {
    "p": "lib/updater.js",
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "122db4ed7c8001069bc678d8106efe7b1cf726935e05ed2e7d17492831596ada",
-   "n": 50972
+   "h": "7e70b5515f01360ba21bf0877cdf0f59bc9393b6a8a793c06c2356759b14bf7c",
+   "n": 53591
   },
   {
    "p": "public/fonts/Galmuri11-Bold.woff2",
