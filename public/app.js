@@ -437,7 +437,7 @@ function editAgent(a) {
     : `<label class="chk" style="margin-top:6px"><input type="checkbox" name="learn" checked>GitHub 공개 에이전트 모음에서 관련 기능을 찾아 자동으로 저장</label>`}
     <label>일일 사용량 배분 (비율 · 예: A 70, B 30)</label><input name="share" type="number" min="0" max="1000" value="${a ? a.share : 20}">
     <label>모델 (선택 · 비우면 기본값)</label><input name="model" maxlength="60" value="${esc(a ? a.model : '')}" placeholder="예: sonnet, opus, haiku">
-    <label>머리 모양</label>${sw('style', Office.STYLES, true)}<label>머리 색</label>${sw('hair', Office.HAIR)}<label>옷 색</label>${sw('cloth', Office.CLOTH)}
+    <label>무늬</label>${sw('style', Office.STYLES, true)}<label>털 색</label>${sw('hair', Office.HAIR)}<label>옷 색</label>${sw('cloth', Office.CLOTH)}
     <div class="actions">${a ? `<button type="button" class="btn danger" id="aDel">퇴사</button><button type="button" class="btn" id="aOff">${a.off ? '복귀시키기' : '휴가 보내기'}</button>` : ''}
       <button type="button" class="btn" data-close>취소</button><button class="btn primary" value="ok">저장</button></div></form>`;
   const paint = () => { $('#aPrev').src = avatar(look); dlg.querySelectorAll('.looks').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.i === look[g.dataset.key]))); };
