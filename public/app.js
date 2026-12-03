@@ -131,7 +131,7 @@ function start() {
 const ST = { running: '진행 중', todo: '대기', review: '검토 중', waiting: '답변 대기', collab: '협업 중', paused: '일시중단', done: '완료', failed: '실패' };
 const agentName = id => id === 'auto' ? '자동 배정' : (state.agents.find(a => a.id === id) || {}).name || '?';
 function render() {
-  Office.setState(state); renderCompanies();
+  Office.setState(state); renderCompanies(); if ($('#ver')) $('#ver').textContent = state.version ? 'v' + state.version : '';
   const bar = $('#hdUsageBar'); let pct;
   if (pctMode()) { const r = state.usage.real; pct = r.fiveHour.pct; $('#hdUsageTxt').textContent = `Claude 5시간 ${Math.round(pct)}% · 주간 ${Math.round(r.week.pct)}% (상한 ${state.settings.realCap}%)`; pct = pct / state.settings.realCap * 100; }
   else { const used = full.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `${full.companies.length > 1 ? '전체 ' : ''}오늘 사용량 약 ${Math.round(pct)}%`; }

@@ -94,6 +94,7 @@ function buildMenus() {
     { label: '데이터 폴더 열기', click: () => shell.openPath(DATA) },
     { label: '새로고침', click: () => win && win.webContents.reload() },
     { type: 'separator' },
+    { label: '버전 ' + (process.env.AI_OFFICE_OVERLAY || require(path.join(ROOT, 'package.json')).version), enabled: false },
     { label: host ? '완전히 종료 (작업 중단)' : '종료', click: () => { quitting = true; app.quit(); } },
   ];
   if (!tray) { tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.on('click', show); }
