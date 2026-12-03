@@ -1,6 +1,6 @@
 {
   "name": "ai-office",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "AI 오피스 — 도트 사무실에서 일하는 AI 직원들",
   "author": "AI Office",
   "main": "desktop/main.js",

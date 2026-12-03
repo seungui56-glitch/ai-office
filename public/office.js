@@ -93,12 +93,18 @@
       dots([[3, 12], [4, 12], [11, 11], [12, 11]], C.blush, true); dots([[7, 11], [8, 11], [6, 12], [9, 12]], dark ? '#fff3b0' : INK, true);
     } else {
     const ex1 = 6 + dx, ex2 = 15 + dx, ey = 10 + oy, ec2 = style === 4 && !dark ? '#bfe6ff' : C.eye;
-    if (eyes === 'closed') dots([[ex1 - 1, ey], [ex1, ey], [ex2, ey], [ex2 + 1, ey]], ec2, true);
+    const yawn = eyes === 'yawn1' ? 1 : eyes === 'yawn2' ? 2 : 0;
+    if (yawn) dots([[ex1 - 1, ey - 1], [ex1, ey - 2 + (yawn === 1 ? 1 : 0)], [ex1 + 1, ey - 1], [ex2 - 1, ey - 1], [ex2, ey - 2 + (yawn === 1 ? 1 : 0)], [ex2 + 1, ey - 1]], ec2, true); // 질끈 감은 눈
+    else if (eyes === 'closed') dots([[ex1 - 1, ey], [ex1, ey], [ex2, ey], [ex2 + 1, ey]], ec2, true);
     else if (eyes === 'happy') dots([[ex1 - 1, ey], [ex1, ey - 1], [ex1 + 1, ey], [ex2 - 1, ey], [ex2, ey - 1], [ex2 + 1, ey]], ec2, true);
     else dots([[ex1, ey - 1], [ex1, ey], [ex2, ey - 1], [ex2, ey]], ec2, true);
     dots([[ex1 - 1, ey + 2], [ex1, ey + 2], [ex2, ey + 2], [ex2 + 1, ey + 2]], C.blush, true);
     const mc = dark ? '#fff3b0' : INK;
-    if (happy) dots([[10 + dx, ey + 1], [11 + dx, ey + 1], [10 + dx, ey + 2], [11 + dx, ey + 2], [9 + dx, ey + 1], [12 + dx, ey + 1]], '#ff8fa8', true);
+    if (yawn) { // 하품: 입을 쩍 — 어두운 테두리, 붉은 입 안, 송곳니와 혀
+      const my = ey + (yawn === 2 ? 3 : 2), rx = yawn === 2 ? 4.7 : 3, ry = yawn === 2 ? 4 : 2.3;
+      ell(cx + .5, my, rx, ry, INK, true); ell(cx + .5, my, rx - 1, ry - 1, '#c2414d', true);
+      if (yawn === 2) { dots([[8 + dx, ey], [13 + dx, ey]], '#fff', true); ell(cx + .5, ey + 5.2, 2, 1.2, '#ff9db0', true); }
+    } else if (happy) dots([[10 + dx, ey + 1], [11 + dx, ey + 1], [10 + dx, ey + 2], [11 + dx, ey + 2], [9 + dx, ey + 1], [12 + dx, ey + 1]], '#ff8fa8', true);
     else if (!sleep) dots([[10 + dx, ey + 1], [11 + dx, ey + 1], [9 + dx, ey + 2], [12 + dx, ey + 2]], mc, true);
     else dots([[10 + dx, ey + 1], [11 + dx, ey + 1]], mc, true);
     // 타자: 앞발 두 개가 번갈아 톡톡
@@ -332,7 +338,7 @@
     else if (a.speaking && e.arrived) { if (Math.floor(t * 3) % 2) pose = 'happy'; f = Math.floor(t * 12); }
     else if (e.seated && a.status === 'working' && a.act === 'read') { f = Math.floor(t * 5 + i * 3); if (Math.floor(t * 0.7 + i * 0.3) % 4 === 0) eyes = 'closed'; }
     else if (e.seated && a.status === 'working') { pose = 'work'; f = Math.floor(t * 12 + i * 3); if (blink) eyes = 'closed'; }
-    else { if (blink) eyes = 'closed'; if (a.status === 'idle' && !e.seated && Math.floor(t / 7 + i * 1.7) % 3 === 0) { pose = 'roll'; f = Math.floor(t * 6 + i * 3); } } // 한가하면 가끔 발라당
+    else { if (blink) eyes = 'closed'; const u = (t * 0.085 + i * 0.41) % 1; if (u < 0.17) eyes = u < 0.03 || u > 0.145 ? 'yawn1' : 'yawn2'; /* 가끔 하품 */ if (a.status === 'idle' && !e.seated && Math.floor(t / 7 + i * 1.7) % 3 === 0) { pose = 'roll'; f = Math.floor(t * 6 + i * 3); } } // 한가하면 가끔 발라당
     const s = sprite(look, pose, f, eyes), sx = Math.round(e.x - 18), sy = Math.round(e.y - 35 + oy);
     if (e.px != null && Math.abs(e.x - e.px) > .05) e.face = e.x > e.px ? 1 : -1; e.px = e.x; // 걷는 방향을 본다
     if (!e.seated && !sleeping) { g.fillStyle = 'rgba(40,40,60,.16)'; g.beginPath(); g.ellipse(e.x, e.y, pose === 'walk' ? 13 : 11, 2.5, 0, 0, Math.PI * 2); g.fill(); }
