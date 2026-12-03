@@ -1,5 +1,5 @@
 {
- "version": "2.8.0",
+ "version": "2.9.0",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "bce0a14566a6d5c3f67046b04388702baea92d140ad88404455d7316387131a9",
+   "h": "55f4609bc6fc43e1621c6ffee66ccec60f0252f8800737fc9e0177dacbdebafd",
    "n": 765
   },
   {
@@ -57,14 +57,14 @@
    "n": 53652
   },
   {
-   "p": "public/fonts/Galmuri11-Bold.woff2",
-   "h": "8643094f395aa2dbad6bc4385cc043314801eaec2e759d549435ec8ac4f2d078",
-   "n": 166632
+   "p": "public/fonts/Pretendard-LICENSE.txt",
+   "h": "b04538c9abec39a3db75108cf0af0fd9c77032fe8aa2cf38345b4d250e98e38e",
+   "n": 4419
   },
   {
-   "p": "public/fonts/Galmuri11.woff2",
-   "h": "f467d1b10e6b88dfa8399c9f93b38c7643e050abfe4fc15800ac0b000f5a57d6",
-   "n": 504736
+   "p": "public/fonts/PretendardVariable.woff2",
+   "h": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4",
+   "n": 2057688
   },
   {
    "p": "public/icon-192.png",
@@ -78,12 +78,12 @@
   },
   {
    "p": "public/index.html",
-   "h": "2fbe1c72561da7d486b06fc31fde8428da4258d41ec917f8ec039f1f1cb71f9f",
+   "h": "a58beedfe0feccda907ebe05ee7071a6823d5abcb7aa239a5d3992f68b6370d3",
    "n": 3387
   },
   {
    "p": "public/manifest.webmanifest",
-   "h": "d8edc0fa9ad72f6f73c71411893e863d611ddb135dbdaec1d806e639d4659f56",
+   "h": "b03a59efe3a9cb01d1e4297a964dfb2f1ea2f5e32fb0305b39cd7bc39157207f",
    "n": 274
   },
   {
@@ -93,8 +93,8 @@
   },
   {
    "p": "public/style.css",
-   "h": "cfd3314b1934872becbba4b4f114052929c55b5f203c531b2c9469c56b457e90",
-   "n": 15859
+   "h": "0758e7115494ea142931263c56e4e610a71a7ce9c3e20007d676fad447f701ea",
+   "n": 17851
   },
   {
    "p": "public/sw.js",

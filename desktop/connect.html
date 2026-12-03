@@ -1,17 +1,18 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><title>AI 오피스</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; font-src file:">
 <style>
-body{margin:0;font:15px/1.6 "Malgun Gothic",sans-serif;background:#ffe9ee;color:#4a3340;display:flex;min-height:100vh;align-items:center;justify-content:center}
-main{background:#fff;border-radius:18px;padding:28px 32px;max-width:500px;width:calc(100% - 64px);box-shadow:0 8px 30px #e7a9b955}
-h1{font-size:22px;margin:0 0 6px}p{margin:6px 0;color:#7a6470}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 16px;background:#ff8fab;color:#fff;cursor:pointer;flex:1}
-button:hover{background:#ff7499}button.sub{background:#fff;color:#d6336c;border:2px solid #ffb3c6}
+body{margin:0;font:15px/1.6 Pretendard,"Segoe UI","Malgun Gothic",sans-serif;letter-spacing:-.01em;background:#f3f4f7;color:#1d2330;display:flex;min-height:100vh;align-items:center;justify-content:center}
+@font-face{font-family:Pretendard;font-weight:100 900;src:url(../public/fonts/PretendardVariable.woff2) format("woff2")}
+main{background:#fff;border:1px solid #dfe3ea;border-radius:18px;padding:32px 36px;max-width:500px;width:calc(100% - 64px);box-shadow:0 10px 40px rgba(16,24,40,.08)}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:-.02em}p{margin:6px 0;color:#5d6676}
+button{font:inherit;font-weight:700;border:1px solid #3b5bdb;border-radius:10px;padding:11px 16px;background:#3b5bdb;color:#fff;cursor:pointer;flex:1}
+button:hover{background:#3451c7}button.sub{background:#fff;color:#3b5bdb}button.sub:hover{background:#eef1fd}
 button:disabled{opacity:.5;cursor:wait}
-input{font:inherit;font-size:18px;width:100%;box-sizing:border-box;padding:12px;border:2px solid #f6cfd9;border-radius:10px;margin:12px 0}
+input{font:inherit;font-size:18px;width:100%;box-sizing:border-box;padding:12px;border:1px solid #dfe3ea;border-radius:10px;margin:12px 0;outline:0}input:focus{border-color:#3b5bdb;box-shadow:0 0 0 3px #3b5bdb22}
 .row{display:flex;gap:10px}
-#err{color:#d6336c;font-weight:700;min-height:1.4em;margin-top:8px}
-small{display:block;color:#9a8590;margin-top:14px}
-a{color:#d6336c;cursor:pointer;text-decoration:underline}
+#err{color:#e5484d;font-weight:600;min-height:1.4em;margin-top:8px}
+small{display:block;color:#7a8394;margin-top:16px;line-height:1.7}
+a{color:#3b5bdb;cursor:pointer;text-decoration:underline}
 </style></head><body><main>
 <h1>🏢 AI 오피스</h1>
 <p><b>사무실 아이디</b>를 적으세요. 다른 PC와 휴대폰에도 같은 아이디를 넣으면 한 사무실로 연동됩니다.</p>

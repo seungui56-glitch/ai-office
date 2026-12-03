@@ -103,7 +103,7 @@ function buildMenus() {
 }
 function ensureWin() {
   if (win) { win.show(); win.focus(); return false; }
-  win = new BrowserWindow({ width: 1380, height: 900, minWidth: 380, minHeight: 500, backgroundColor: '#ffe9ee', icon: ICON, title: 'AI 오피스', webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') } });
+  win = new BrowserWindow({ width: 1380, height: 900, minWidth: 380, minHeight: 500, backgroundColor: '#f3f4f7', icon: ICON, title: 'AI 오피스', webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') } });
   // 이 PC가 본사일 때는 비밀번호 입력 없이 바로 들어가도록 토큰을 넣어 준다 (다른 PC에 접속할 때는 그쪽 비밀번호를 직접 입력)
   win.webContents.on('dom-ready', () => {
     if (!serverOn || !win.webContents.getURL().startsWith(`http://localhost:${PORT}/`)) return;
