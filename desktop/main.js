@@ -97,9 +97,7 @@ function buildMenus() {
   const host = !!(mode && mode.mode === 'host');
   const items = [
     { label: '사무실 열기', click: show },
-    ...(host ? [{ label: '다른 기기 접속 정보 (노트북·휴대폰)', click: phoneInfo }] : []),
-    ...(host ? [{ label: '사무실 아이디·기기 연동 설정', click: () => { show(); if (win) win.webContents.executeJavaScript(`try{localStorage.removeItem('idHide');var b=document.querySelector('[data-tab=settings]');b&&b.click();setTimeout(function(){var i=document.querySelector('[name=officeId]');if(i){i.scrollIntoView({block:'center'});i.focus()}},300)}catch(e){}`).catch(() => {}); } }] : []),
-    { label: host ? '다른 PC의 사무실에 접속…' : '접속 방식 바꾸기…', click: () => showChooser() },
+    { label: '사무실 아이디 바꾸기…', click: () => showChooser() },
     { label: '데이터 폴더 열기', click: () => shell.openPath(DATA) },
     { label: '새로고침', click: () => win && win.webContents.reload() },
     { type: 'separator' },

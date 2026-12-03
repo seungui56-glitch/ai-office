@@ -207,12 +207,11 @@ if (store.get('left')) document.body.dataset.left = store.get('left');
 function renderDevReq() {
   const box = $('#devreq'), list = (full.devices || []).filter(d => !d.approved), n = full.internet || {}, sid = (full.settings || {}).officeId || '';
   // 본사 화면(이 PC)에서 아직 아이디를 안 정했으면 맨 위에 바로 정할 수 있게 보여 준다
-  const host = ['localhost', '127.0.0.1'].includes(location.hostname), idMode = !host || store.get('idHide') === '1' ? '' : !sid ? 'ask' : n.status !== 'on' ? 'wait' : store.get('idOk') === sid ? '' : 'ok';
-  const key = list.map(d => d.id).join() + '|' + idMode + '|' + (idMode === 'ask' ? n.idError || '' : idMode === 'wait' ? (n.status || '') + (n.error || '') : sid + (n.error || ''));
+  // 아이디는 처음 화면에서 이미 정했으므로 여기서는 문제가 있을 때만 알린다
+  const host = ['localhost', '127.0.0.1'].includes(location.hostname), bad = host && sid && n.error ? n.error : '';
+  const key = list.map(d => d.id).join() + '|' + bad;
   if (box._k === key) return; if (box._k !== undefined && list.some(d => !box._k.includes(d.id))) chime('ask'); box._k = key;
-  const idBox = idMode === 'ask' ? `<form class="dec" id="idForm"><b>🔗 다른 PC·휴대폰과 연동하기</b><div class="q">사무실 아이디를 정하세요. 다른 기기에 같은 아이디를 넣으면 이 사무실로 연결됩니다.${n.idError ? '\n⚠️ ' + esc(n.idError) : ''}</div><div class="row"><input name="oid" placeholder="아이디 (6자 이상 · 영문 소문자, 숫자, 한글)" maxlength="30" autocomplete="off" spellcheck="false"><button class="btn primary">정하기</button><button type="button" class="btn" data-idhide="1">나중에</button></div></form>`
-    : idMode === 'wait' ? `<div class="dec"><b>🔗 아이디 "${esc(sid)}" 연동 준비 중…</b><div class="q">${n.status === 'error' ? '⚠️ ' + esc(n.error) : '처음에는 연결 프로그램을 내려받느라 1분쯤 걸려요. ' + esc(n.error || '')}</div></div>`
-    : idMode === 'ok' ? n.error ? `<div class="dec"><b>⚠️ 아이디 "${esc(sid)}" 연동에 문제가 있어요</b><div class="q">${esc(n.error)}\n인터넷 연결을 확인하세요. 몇 시간마다 자동으로 다시 시도합니다.</div></div>` : `<div class="dec"><b>✅ 연동 준비 완료</b><div class="q">이제 다른 PC·휴대폰에서 아이디 "${esc(sid)}" 를 넣고 "이미 있는 사무실에 연결하기"를 누르세요.\n연결 요청이 오면 여기에 "허용" 버튼이 나타납니다.</div><div class="row"><button class="btn" data-idok="${esc(sid)}">확인</button></div></div>` : '';
+  const idBox = bad ? `<div class="dec"><b>⚠️ 다른 기기 연결에 문제가 있어요</b><div class="q">${esc(bad)}</div></div>` : '';
   box.innerHTML = idBox + list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
 }
 $('#devreq').addEventListener('click', async e => {
@@ -299,6 +298,7 @@ $('#feed').onclick = e => { const it = e.target.closest('.fitem'); if (it && it.
 function renderSettings() {
   settingsDrawn = true; const s = state.settings, u = state.usage || {}, tg = state.telegram || {}, real = u.real;
   const realLine = s.usageMode !== 'real' ? '' : real && real.ok ? `<div class="okline">✅ 연동됨 — 5시간 ${Math.round(real.fiveHour.pct)}% · 주간 ${Math.round(real.week.pct)}%${real.fiveHour.resetsAt ? ` · ${hm(real.fiveHour.resetsAt)} 초기화` : ''}</div>` : `<div class="okline bad">⚠️ ${esc(real ? real.error : '조회 중…')} — 지금은 추정 방식으로 동작해요.</div>`;
+  const n0 = full.internet || {};
   const tgLine = !s.telegramSet ? '' : tg.error ? `<div class="okline bad">⚠️ ${esc(tg.error)}</div>` : s.telegramChatId ? `<div class="okline">✅ 연결됨${tg.botName ? ' — @' + esc(tg.botName) : ''}</div>` : `<div class="okline bad">봇${tg.botName ? ' @' + esc(tg.botName) : ''}에게 텔레그램에서 <b>/start 사무실비밀번호</b> 를 보내 등록하세요.</div>`;
   $('#settings').innerHTML = `
     <div class="sgrp">📊 Claude 사용량 (계정 연동)</div>
@@ -318,9 +318,8 @@ function renderSettings() {
     <label>봇 토큰 ${s.telegramSet ? '(저장됨 · 바꾸려면 새로 입력)' : ''}</label><input name="telegramToken" type="password" autocomplete="off" placeholder="${s.telegramSet ? '••••••••' : '123456:ABC...'}">
     ${tgLine}
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="telegramVerbose" ${s.telegramVerbose ? 'checked' : ''}>중간보고도 전부 텔레그램으로 받기 (기본: 완료·질문·중단만)</label>
-    <div class="sgrp">🌐 아이디로 기기 연동</div>
-    <label>사무실 아이디 (다른 PC·휴대폰에 같은 아이디를 넣으면 연동됩니다)</label><input name="officeId" placeholder="예: myoffice2026 (6자 이상)" value="${esc(s.officeId || '')}" autocomplete="off" spellcheck="false">
-    ${(n => n.idError ? `<div class="okline bad">⚠️ ${esc(n.idError)}</div>` : !s.officeId ? `<div class="mute" style="font-size:12px">아이디를 정하면 인터넷만 되는 곳 어디서나 접속할 수 있어요. 새 기기는 이 PC 화면에서 한 번 "허용"을 눌러야 들어옵니다.</div>` : n.status === 'on' ? `<div class="okline">✅ 연동 켜짐 — 다른 기기에서 아이디 <b>${esc(s.officeId)}</b> 를 입력하세요.</div>${n.error ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : ''}` : n.status === 'error' ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : `<div class="okline">⏳ 연결하는 중… (처음에는 1분쯤 걸려요) ${esc(n.error || '')}</div>`)(state.internet || {})}
+    <div class="sgrp">🔗 사무실 아이디</div>
+    ${s.officeId ? `<div class="okline${n0.status === 'error' || n0.error ? ' bad' : ''}"><b>${esc(s.officeId)}</b> — ${n0.status === 'on' && !n0.error ? '✅ 다른 기기에서 이 아이디로 들어올 수 있어요' : n0.error ? '⚠️ ' + esc(n0.error) : '⏳ 연결하는 중…'}</div>` : `<input name="officeId" placeholder="아이디를 정하면 다른 PC·휴대폰에서 들어올 수 있어요 (6자 이상)" autocomplete="off" spellcheck="false">${n0.idError ? `<div class="okline bad">⚠️ ${esc(n0.idError)}</div>` : ''}`}
     ${(full.devices || []).filter(d => d.approved).length ? `<div class="devlist">${full.devices.filter(d => d.approved).map(d => `<div>📱 ${esc(d.name)} · ${esc(d.id.slice(0, 4))} <span class="mute">${d.seen ? '최근 접속 ' + new Date(d.seen).toLocaleDateString('ko-KR') : ''}</span><button type="button" class="mini" data-undev="${d.id}">연결 끊기</button></div>`).join('')}</div>` : ''}
     <div class="sgrp">⬆️ 자동 업데이트 <span class="mute">현재 버전 ${esc(state.version || '')}</span></div>
     <label>업데이트를 받아올 GitHub 저장소 (아이디/저장소이름)</label><input name="updateRepo" placeholder="예: 내아이디/ai-office" value="${esc(s.updateRepo || '')}" autocomplete="off">
