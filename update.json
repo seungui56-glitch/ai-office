@@ -1,5 +1,5 @@
 {
- "version": "3.6.3",
+ "version": "3.6.4",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "147f30961d311f1a516f64b975f964dc5cf70009270da9041144f1ea26dcc12a",
+   "h": "3eeb966d9b9fc9363b0e452a1c582560ffc3f73e82aac6216067c400cc248bb9",
    "n": 765
   },
   {
@@ -38,8 +38,8 @@
   },
   {
    "p": "lib/tunnel.js",
-   "h": "2a7b2b65991a3de827d889c6c7b378ebeec1b51ba7dc0863755b16243ca9e590",
-   "n": 6923
+   "h": "4168bdb6ec7f455cdf955c87fb988fbd6852dacae26bb076cc9febdfe4a27048",
+   "n": 7607
   },
   {
    "p": "lib/updater.js",

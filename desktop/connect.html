@@ -15,26 +15,25 @@ small{display:block;color:#7a8394;margin-top:16px;line-height:1.7}
 a{color:#3b5bdb;cursor:pointer;text-decoration:underline}
 </style></head><body><main>
 <h1>🏢 AI 오피스</h1>
-<p><b>사무실 아이디</b>를 적으세요. 다른 PC와 휴대폰에도 같은 아이디를 넣으면 한 사무실로 연동됩니다.</p>
+<p><b>사무실 아이디</b> 하나만 적으세요. 모든 PC와 휴대폰에 같은 아이디를 넣으면 한 사무실로 이어집니다.</p>
 <input id="id" placeholder="아이디 (6자 이상 · 영문 소문자, 숫자, 한글)" spellcheck="false" autofocus>
 <div id="err"></div>
 <div class="row">
-  <button id="host">이 PC에서 시작</button>
-  <button id="join" class="sub">이미 있는 사무실에 연결하기</button>
+  <button id="join">시작하기</button>
 </div>
-<small>· <b>이 PC에서 시작</b>: AI 직원들이 이 PC에서 일합니다. 처음 쓰는 PC, 계속 켜 둘 PC에서 고르세요.<br>
-· <b>연결하기</b>: 다른 PC에서 이미 시작한 사무실을 이 PC에서 봅니다. 처음 한 번은 그 PC 화면에서 "허용"을 눌러야 합니다.<br>
-· 같은 와이파이에서는 아이디 대신 http://192.168… 주소를 적고 연결해도 됩니다. <a id="noid">아이디 없이 이 PC에서만 쓰기</a></small>
+<small>· 그 아이디의 사무실이 이미 켜져 있으면 거기로 연결하고, 없으면 이 PC에서 새로 시작합니다.<br>
+· 다른 기기를 처음 연결할 때 한 번만, 사무실이 있는 PC 화면에서 "허용"을 누르면 됩니다.<br>
+· <a id="host">이 PC를 본사로 새로 시작</a> · <a id="noid">아이디 없이 이 PC에서만 쓰기</a></small>
 </main><script>
 const q = new URLSearchParams(location.search), $ = i => document.getElementById(i);
 if (q.get('err')) $('err').textContent = q.get('err');
 if (q.get('url')) $('id').value = q.get('url');
 const ID = /^[a-z0-9가-힣_-]{6,30}$/;
-const busy = () => { $('host').disabled = $('join').disabled = true; $('err').textContent = '확인하는 중…'; };
+const busy = () => { $('join').disabled = true; $('err').textContent = '확인하는 중…'; };
 $('host').onclick = () => { const v = $('id').value.trim().toLowerCase(); if (!ID.test(v)) return $('err').textContent = '아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 로 정해 주세요.'; busy(); officeShell.choose({ mode: 'host', id: v }); };
 $('noid').onclick = () => { busy(); officeShell.choose({ mode: 'host' }); };
-const join = () => { let u = $('id').value.trim(); if (!u) return; if (ID.test(u.toLowerCase()) && !/[.:\/]/.test(u)) { busy(); return officeShell.choose({ mode: 'remote', url: u.toLowerCase() }); }
+const join = () => { let u = $('id').value.trim(); if (!u) return; if (ID.test(u.toLowerCase()) && !/[.:\/]/.test(u)) { busy(); return officeShell.choose({ mode: 'auto', id: u.toLowerCase() }); }
   if (!/[.:]/.test(u)) return $('err').textContent = '아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 입니다.';
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/:\d+/.test(u.replace(/^https?:\/\//i, '')) && /^http:/i.test(u)) u = u.replace(/\/+$/, '') + ':8787'; busy(); officeShell.choose({ mode: 'remote', url: u }); };
-$('join').onclick = join;
+$('join').onclick = join; $('id').onkeydown = e => { if (e.key === 'Enter') join(); };
 </script></body></html>

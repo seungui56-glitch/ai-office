@@ -62,6 +62,15 @@ async function startServer() {
   catch (e) { dialog.showErrorBox('AI 오피스', '서버를 시작하지 못했어요.\n' + e.message); app.quit(); return false; }
 }
 async function choose(v) {
+  if (v && v.mode === 'auto' && TUN.isId(v.id)) { // 아이디만 넣으면 알아서: 켜져 있는 사무실이 있으면 연결, 없으면 물어보고 이 PC에서 시작
+    let url = ''; try { url = await TUN.resolve(v.id); } catch (e) { return showChooser('아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + e.message + ')'); }
+    if (url) v = { mode: 'remote', url: v.id };
+    else {
+      const r = process.env.AIO_NO_PROMPT ? { response: 1 } : await dialog.showMessageBox(win, { type: 'question', buttons: ['이 PC에서 새로 시작', '취소'], defaultId: 0, cancelId: 1, message: '아이디 "' + TUN.cleanId(v.id) + '" 로 켜져 있는 사무실이 없어요.', detail: '이 PC에서 새 사무실을 시작할까요?\n\n다른 PC에 이미 사무실이 있다면 "취소"를 누르고, 그 PC에서 AI 오피스를 켠 뒤 다시 시도하세요.' });
+      if (r.response !== 0) return showChooser('이 아이디의 사무실을 찾지 못했어요. 사무실이 있는 PC에서 AI 오피스를 켠 뒤 다시 눌러 주세요.');
+      v = { mode: 'host', id: v.id };
+    }
+  }
   if (v && v.mode === 'remote' && TUN.isId(v.url)) v = { mode: 'remote', code: TUN.cleanId(v.url), url: '' };
   if (v && v.mode === 'remote' && (v.code || /^https?:\/\/[^\s]+$/i.test(String(v.url || '')))) {
     const next = v.code ? { mode: 'remote', code: v.code, url: '' } : { mode: 'remote', url: String(v.url).replace(/\/+$/, '') };
