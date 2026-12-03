@@ -5,12 +5,14 @@
 'use strict';
 { // 자동 업데이트로 내려받은 더 새 버전(DATA/app)이 있으면 그것을 대신 실행한다. 지난번에 시작하다 실패했으면 버리고 내장 버전으로.
   const fs0 = require('fs'), path0 = require('path'), D = process.env.DATA_DIR || path0.join(__dirname, 'data'), over = path0.join(D, 'app'), flag = path0.join(D, 'app.booting');
-  if (!process.env.AI_OFFICE_OVERLAY && fs0.existsSync(path0.join(over, 'server.js'))) {
+  // (다시 시작한 프로세스는 환경 변수를 물려받으므로, '이미 새 버전 안에서 돌고 있다'는 표시는 환경 변수가 아닌 global 로 한다 — 안 그러면 두 번째 업데이트부터 내장 버전으로 떨어져 끝없이 재시작한다)
+  if (!global.__aiOfficeOverlay && fs0.existsSync(path0.join(over, 'server.js'))) {
     const U0 = require('./lib/updater'), mine = require('./package.json').version;
     const v = fs0.existsSync(flag) ? null : U0.verify(over);
-    if (v && U0.cmp(v, mine) > 0) { process.env.AI_OFFICE_OVERLAY = v; process.env.DATA_DIR = D; fs0.writeFileSync(flag, v); require(path0.join(over, 'server.js')); return; }
+    if (v && U0.cmp(v, mine) > 0) { global.__aiOfficeOverlay = v; process.env.AI_OFFICE_OVERLAY = v; process.env.DATA_DIR = D; fs0.writeFileSync(flag, v); require(path0.join(over, 'server.js')); return; }
     try { fs0.rmSync(over, { recursive: true, force: true }); fs0.rmSync(flag, { force: true }); } catch {}
   }
+  if (!global.__aiOfficeOverlay) delete process.env.AI_OFFICE_OVERLAY;
 }
 const http = require('http');
 const fs = require('fs');
@@ -681,7 +683,7 @@ function applyUpdate() {
   if (!upd.pending || running.size) return false;
   upd.pending = false; saveSync();
   pushFeed({ kind: 'system', text: '🔄 업데이트 적용을 위해 다시 시작합니다…' }); saveSync();
-  setTimeout(() => { if (process.listenerCount('ai-office-restart')) process.emit('ai-office-restart'); else { if (awakeProc) try { awakeProc.kill(); } catch {} process.exit(75); } }, 800);
+  setTimeout(() => { delete process.env.AI_OFFICE_OVERLAY; /* 다시 시작한 프로세스가 물려받으면 예전 껍데기가 새 버전을 건너뛴다 */ if (process.listenerCount('ai-office-restart')) process.emit('ai-office-restart'); else { if (awakeProc) try { awakeProc.kill(); } catch {} process.exit(75); } }, 800);
   return true;
 }
 setInterval(() => { if (S.settings.autoUpdate) checkUpdate(); }, 6 * 3600e3);

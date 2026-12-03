@@ -92,7 +92,7 @@ async function choose(v) {
   } else return;
   buildMenus(); loadOffice();
 }
-const restart = () => { quitting = true; const o = process.env.PORTABLE_EXECUTABLE_FILE ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE } : {}; app.relaunch(o); app.exit(0); };
+const restart = () => { quitting = true; delete process.env.AI_OFFICE_OVERLAY; const o = process.env.PORTABLE_EXECUTABLE_FILE ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE } : {}; app.relaunch(o); app.exit(0); };
 function buildMenus() {
   const host = !!(mode && mode.mode === 'host');
   const items = [
