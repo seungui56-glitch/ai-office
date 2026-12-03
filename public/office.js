@@ -13,8 +13,8 @@
     return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
   };
 
-  // ── 고양이 직원 스프라이트: 72x72 격자에 직접 찍어 그린다 (옷 없음 · 목걸이만) ──
-  // 포즈마다 16장면: 숨쉬기, 꼬리 살랑, 귀 쫑긋, 걷기, 타자 치기, 만세, 잠자기
+  // ── 고양이 직원 스프라이트: 72x72 격자에 직접 찍어 그린다 (실제 고양이 비율 · 옷 없음 · 목걸이만) ──
+  // 앉은 모습(정면)과 네 발로 걷는 모습(옆면). 포즈마다 16장면: 숨쉬기, 꼬리 살랑, 귀 쫑긋, 걷기, 타자 치기, 만세, 식빵 굽기
   const N = 72;
   const spriteCache = new Map();
   function sprite(look, pose, f, eyes) {
@@ -23,61 +23,92 @@
     if (spriteCache.has(key)) return spriteCache.get(key);
     const fur = HAIR[Math.abs(look.hair) % HAIR.length], collar = CLOTH[Math.abs(look.cloth) % CLOTH.length], style = Math.abs(look.style) % STYLES.length;
     const dark = /^#[3-7]/.test(fur);
-    const C = { fur, lite: shade(fur, dark ? 0.8 : 0.6), deep: shade(fur, dark ? 0.28 : -0.26), shadow: shade(fur, dark ? -0.3 : -0.13), glow: shade(fur, dark ? 0.16 : 0.3),
-      ear: '#ffb3c7', nose: '#ff8fa8', blush: '#ff9db0', eye: dark ? '#ffe98a' : '#3a2b3a', pupil: dark ? '#3a2b3a' : '#ffffff', mouth: dark ? '#e6d5dd' : '#8a5f6e', orange: '#f2a65a', collar, bell: '#ffd84d' };
+    const C = { fur, lite: shade(fur, dark ? 0.8 : 0.6), deep: shade(fur, dark ? 0.28 : -0.26), shadow: shade(fur, dark ? -0.3 : -0.13), far: shade(fur, dark ? -0.2 : -0.2), glow: shade(fur, dark ? 0.16 : 0.3),
+      ear: '#ffb3c7', nose: '#ff8fa8', eye: dark ? '#ffe98a' : '#3a2b3a', pupil: dark ? '#3a2b3a' : '#ffffff', mouth: dark ? '#e6d5dd' : '#8a5f6e', orange: '#f2a65a', collar, bell: '#ffd84d' };
     const px = new Array(N * N).fill(null), body = new Uint8Array(N * N);
     const set = (x, y, c, onlyFur) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= N || y >= N) return; const i = y * N + x; if (onlyFur && !body[i]) return; px[i] = c; if (!onlyFur) body[i] = 1; };
     const ell = (cx, cy, rx, ry, c, onlyFur) => { for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) set(x, y, c, onlyFur); };
     const tri = (ax, ay, bx, by, cx, cy, c, onlyFur) => { const minX = Math.floor(Math.min(ax, bx, cx)), maxX = Math.ceil(Math.max(ax, bx, cx)), minY = Math.floor(Math.min(ay, by, cy)), maxY = Math.ceil(Math.max(ay, by, cy)), sg = (x1, y1, x2, y2, x, y) => (x - x2) * (y1 - y2) - (x1 - x2) * (y - y2);
       for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) { const d1 = sg(ax, ay, bx, by, x + .5, y + .5), d2 = sg(bx, by, cx, cy, x + .5, y + .5), d3 = sg(cx, cy, ax, ay, x + .5, y + .5); if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) set(x, y, c, onlyFur); } };
     const line = (x1, y1, x2, y2, c, onlyFur) => { const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1); for (let i = 0; i <= n; i++) set(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n, c, onlyFur); };
-    const a = f / 16 * Math.PI * 2, sin = Math.sin, walk = pose === 'walk', work = pose === 'work', happy = pose === 'happy', sleep = pose === 'sleep';
-    const breath = sleep ? sin(a) * 1.2 : walk ? Math.abs(sin(a)) * -2 : work ? sin(a * 2) * .6 : sin(a) * .8;   // 몸이 오르내림
-    const hy = 27 + (happy ? -2 : 0) + (walk ? Math.abs(sin(a)) * -2 : sleep ? 3 + sin(a) * .8 : work ? Math.abs(sin(a * 2)) * 1.2 : sin(a) * .6); // 머리 높이
-    const hx = 36 + (walk ? sin(a) * 1 : 0);
-    const by = 54 + (sleep ? 2 : 0);
-    const point = style === 4 ? C.deep : C.fur, sock = style === 1 ? C.lite : style === 4 ? C.deep : C.fur;
-    // 꼬리 (몸 뒤) — 살랑살랑
-    { const sway = sleep ? .3 : happy ? 2.2 : walk ? 1.2 : 1, up = walk || happy ? 30 : 24;
-      for (let t = 0; t <= 1; t += .02) { const x = 48 + 13 * t + sin(a + t * 2.4) * 5 * t * sway, y = 64 - up * t + Math.cos(a + t * 2) * 1.5 * t; ell(x, y, 3.6 - t * 1, 3.6 - t * 1, t > .72 ? (style === 4 ? C.deep : style === 1 ? C.lite : style === 2 ? C.orange : C.fur) : C.fur); }
-      if (style === 3) for (const t of [.25, .45, .65]) { const x = 48 + 13 * t + sin(a + t * 2.4) * 5 * t * sway, y = 64 - up * t + Math.cos(a + t * 2) * 1.5 * t; line(x - 3, y - 1, x + 3, y + 1, C.deep, true); } }
-    // 뒷발 · 몸통
-    ell(26, 66, 6.5, 4, sock); ell(46, 66, 6.5, 4, sock);
-    ell(36, by + breath * .4, 15, 13.5 - breath * .3, C.fur);
-    ell(36, by + 2, 8.5, 9.5, style === 1 ? C.lite : C.lite, true); // 배
-    if (style === 2) { ell(27, by - 2, 6, 7, C.orange, true); ell(47, by + 4, 5, 6, C.deep, true); ell(36, by + 2, 8.5, 9.5, C.lite, true); }
-    if (style === 3) { for (const yy of [-5, 0, 5]) { line(22, by + yy, 26, by + yy + 1, C.deep, true); line(50, by + yy, 46, by + yy + 1, C.deep, true); } }
-    // 앞발
-    { const tap = work ? (f % 4 < 2 ? -3 : 0) : 0, tap2 = work ? (f % 4 < 2 ? 0 : -3) : 0, l = walk ? Math.max(0, sin(a)) * -5 : 0, r = walk ? Math.max(0, -sin(a)) * -5 : 0;
-      if (happy) { ell(17, 42 + sin(a * 2) * 2, 5, 6, sock); ell(55, 42 - sin(a * 2) * 2, 5, 6, sock); }
-      else if (work) { ell(28, 60 + tap, 5.5, 5, sock); ell(44, 60 + tap2, 5.5, 5, sock); }
-      else { ell(29, 64 + l, 5.5, 5.5, sock); ell(43, 64 + r, 5.5, 5.5, sock); } }
-    // 턱 밑 그늘 → 목걸이
-    ell(hx, hy + 1.5, 24.5, 20.5, C.shadow, true);
-    if (!sleep) { for (let x = -9; x <= 9; x++) { const y = hy + 18.5 + (1 - (x / 9) ** 2) * 2.2; set(hx + x, y, C.collar, true); set(hx + x, y + 1, C.collar, true); } ell(hx, hy + 22.5, 2, 2, C.bell, true); set(hx, hy + 23, '#b8860b', true); }
-    // 귀 (머리보다 먼저) — 가끔 쫑긋
-    { const tw = pose === 'idle' && (f === 5 || f === 6) ? 2 : 0, droop = sleep ? 3 : 0;
-      tri(hx - 22, hy - 6, hx - 19 - droop, hy - 25 + droop, hx - 5, hy - 15, style === 2 ? C.orange : point); tri(hx + 22, hy - 6, hx + 19 + droop + tw, hy - 25 + droop - tw, hx + 5, hy - 15, style === 2 ? C.deep : point);
-      tri(hx - 19, hy - 9, hx - 17.5 - droop, hy - 20 + droop, hx - 9, hy - 14, C.ear); tri(hx + 19, hy - 9, hx + 17.5 + droop + tw, hy - 20 + droop - tw, hx + 9, hy - 14, C.ear); }
-    // 머리
-    ell(hx, hy, 23.5, 19.5, C.fur);
-    ell(hx - 9, hy - 12, 7, 3, C.glow, true); // 윤기
-    if (style === 1) { ell(hx, hy + 9, 11, 9, C.lite, true); tri(hx - 3, hy + 2, hx + 3, hy + 2, hx, hy - 9, C.lite, true); }
-    else ell(hx, hy + 9.5, 8.5, 6, C.lite, true); // 주둥이
-    if (style === 2) { ell(hx - 15, hy - 8, 10, 9, C.orange, true); ell(hx + 16, hy - 9, 8, 8, C.deep, true); }
-    if (style === 3) { line(hx, hy - 19, hx, hy - 12, C.deep, true); line(hx - 1, hy - 19, hx - 1, hy - 12, C.deep, true); line(hx - 6, hy - 18, hx - 5, hy - 13, C.deep, true); line(hx + 5, hy - 18, hx + 4, hy - 13, C.deep, true); for (const yy of [0, 5]) { line(hx - 23, hy + yy, hx - 17, hy + yy + 1, C.deep, true); line(hx + 22, hy + yy, hx + 16, hy + yy + 1, C.deep, true); } }
-    if (style === 4) { ell(hx, hy + 5, 13, 11, C.deep, true); ell(hx, hy + 10, 7, 5, shade(fur, dark ? 0.5 : -0.05), true); }
-    // 얼굴
-    const ex = 11, ey = hy + 2;
-    if (eyes === 'closed') { for (const sx of [-1, 1]) { line(hx + sx * ex - 3, ey + 1, hx + sx * ex + 3, ey + 1, C.eye, true); set(hx + sx * ex - 4, ey, C.eye, true); set(hx + sx * ex + 4, ey, C.eye, true); } }
-    else if (eyes === 'happy') { for (const sx of [-1, 1]) { line(hx + sx * ex - 4, ey + 2, hx + sx * ex, ey - 2, C.eye, true); line(hx + sx * ex, ey - 2, hx + sx * ex + 4, ey + 2, C.eye, true); line(hx + sx * ex - 4, ey + 3, hx + sx * ex, ey - 1, C.eye, true); line(hx + sx * ex, ey - 1, hx + sx * ex + 4, ey + 3, C.eye, true); } }
-    else { for (const sx of [-1, 1]) { ell(hx + sx * ex, ey, 3.6, 4.6, C.eye, true); ell(hx + sx * ex - 1, ey - 1.5, 1.4, 1.6, C.pupil, true); set(hx + sx * ex + 1, ey + 2, C.pupil, true); } }
-    ell(hx - 17, hy + 8, 3.5, 2.2, C.blush, true); ell(hx + 17, hy + 8, 3.5, 2.2, C.blush, true);
-    tri(hx - 2, hy + 6, hx + 2, hy + 6, hx, hy + 8.5, C.nose, true); set(hx - 1, hy + 6, C.nose, true); set(hx, hy + 6, C.nose, true);
-    if (happy) { ell(hx, hy + 11.5, 2.6, 2.4, C.nose, true); line(hx - 3, hy + 9, hx + 2, hy + 9, C.mouth, true); }
-    else if (!sleep) { set(hx - 1, hy + 9, C.mouth, true); set(hx, hy + 9, C.mouth, true); line(hx - 1, hy + 10, hx - 3, hy + 11, C.mouth, true); line(hx, hy + 10, hx + 2, hy + 11, C.mouth, true); set(hx - 4, hy + 10, C.mouth, true); set(hx + 3, hy + 10, C.mouth, true); }
-    else { set(hx - 1, hy + 10, C.mouth, true); set(hx, hy + 10, C.mouth, true); }
-    for (const sx of [-1, 1]) { line(hx + sx * 19, hy + 5, hx + sx * 27, hy + 3, '#ffffff'); line(hx + sx * 19, hy + 8, hx + sx * 27, hy + 9, '#ffffff'); } // 수염
+    const limb = (x1, y1, x2, y2, r, c) => { const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1)); for (let i = 0; i <= n; i++) ell(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n, r, r, c); };
+    const a = f / 16 * Math.PI * 2, sin = Math.sin, cos = Math.cos;
+    const point = style === 4 ? C.deep : C.fur, sock = style === 1 ? C.lite : style === 4 ? C.deep : C.fur, tip = style === 4 ? C.deep : style === 1 ? C.lite : style === 2 ? C.orange : C.fur;
+    // 정면 얼굴 (앉은 모습 · 식빵 자세 공용)
+    const face = (hx, hy, earTw, droop) => {
+      tri(hx - 12, hy - 3, hx - 10 - droop, hy - 16 + droop, hx - 2, hy - 8, style === 2 ? C.orange : point); tri(hx + 12, hy - 3, hx + 10 + droop + earTw, hy - 16 + droop - earTw, hx + 2, hy - 8, style === 2 ? C.deep : point);
+      tri(hx - 10, hy - 5, hx - 9.5 - droop, hy - 12.5 + droop, hx - 4.5, hy - 8, C.ear); tri(hx + 10, hy - 5, hx + 9.5 + droop + earTw, hy - 12.5 + droop - earTw, hx + 4.5, hy - 8, C.ear);
+      ell(hx, hy, 12.5, 10, C.fur); ell(hx, hy + 3, 13.5, 7, C.fur); // 볼이 살짝 넓은 고양이 얼굴
+      ell(hx - 5, hy - 6.5, 4, 1.8, C.glow, true);
+      if (style === 1) { ell(hx, hy + 5.5, 7, 5.5, C.lite, true); tri(hx - 2, hy + 1, hx + 2, hy + 1, hx, hy - 6, C.lite, true); } else ell(hx, hy + 5.5, 5, 3.6, C.lite, true);
+      if (style === 2) { ell(hx - 8, hy - 4, 6, 5.5, C.orange, true); ell(hx + 9, hy - 4, 5, 5, C.deep, true); }
+      if (style === 3) { line(hx, hy - 10, hx, hy - 5, C.deep, true); line(hx - 3, hy - 9, hx - 3, hy - 6, C.deep, true); line(hx + 3, hy - 9, hx + 3, hy - 6, C.deep, true); for (const yy of [1, 4]) { line(hx - 13, hy + yy, hx - 9, hy + yy + 1, C.deep, true); line(hx + 13, hy + yy, hx + 9, hy + yy + 1, C.deep, true); } }
+      if (style === 4) { ell(hx, hy + 2.5, 8, 6.5, C.deep, true); ell(hx, hy + 5.5, 4.5, 3, shade(fur, dark ? 0.5 : -0.05), true); }
+      const ex = 5.5, ey = hy;
+      for (const sx of [-1, 1]) {
+        if (eyes === 'closed') { line(hx + sx * ex - 2, ey + 1, hx + sx * ex + 2, ey + 1, C.eye, true); set(hx + sx * ex - 3, ey, C.eye, true); set(hx + sx * ex + 3, ey, C.eye, true); }
+        else if (eyes === 'happy') { line(hx + sx * ex - 3, ey + 1, hx + sx * ex, ey - 2, C.eye, true); line(hx + sx * ex, ey - 2, hx + sx * ex + 3, ey + 1, C.eye, true); }
+        else { ell(hx + sx * ex, ey, 2.4, 3, C.eye, true); set(hx + sx * ex - 1, ey - 1, C.pupil, true); set(hx + sx * ex - 1, ey - 2, C.pupil, true); }
+      }
+      set(hx - 1, hy + 4, C.nose, true); set(hx, hy + 4, C.nose, true); set(hx - 1, hy + 5, C.nose, true); set(hx, hy + 5, C.nose, true);
+      if (eyes === 'happy') { ell(hx - .5, hy + 7.5, 1.6, 1.4, C.nose, true); } else if (pose !== 'sleep') { set(hx - 2, hy + 7, C.mouth, true); set(hx - 3, hy + 6, C.mouth, true); set(hx + 1, hy + 7, C.mouth, true); set(hx + 2, hy + 6, C.mouth, true); }
+      for (const sx of [-1, 1]) { line(hx + sx * 10, hy + 4, hx + sx * 18, hy + 2, '#ffffff'); line(hx + sx * 10, hy + 6, hx + sx * 18, hy + 7, '#ffffff'); }
+    };
+    if (pose === 'walk') {
+      // ── 옆모습: 네 발로 걷기 (오른쪽을 본다 — 왼쪽으로 갈 때는 그릴 때 뒤집는다) ──
+      const bob = Math.abs(sin(a)) * -1.2, legAt = (hx, ph, c) => { const sw = sin(a + ph) * 6, lift = Math.max(0, cos(a + ph)) * 3.5; limb(hx, 48 + bob, hx + sw * .5, 57 - lift * .4, 3, c); limb(hx + sw * .5, 57 - lift * .4, hx + sw, 65 - lift, 2.6, c); ell(hx + sw + 1.2, 66.5 - lift, 3.6, 2.2, c === C.far ? C.far : sock); };
+      for (let t = 0; t <= 1; t += .02) ell(15 - 7 * t + sin(a + t * 2.5) * 2.5 * t, 41 + bob - 22 * t, 3.2 - t * .9, 3.2 - t * .9, t > .7 ? tip : C.fur); // 세운 꼬리
+      if (style === 3) for (const t of [.3, .5, .7]) { const x = 15 - 7 * t + sin(a + t * 2.5) * 2.5 * t, y = 41 + bob - 22 * t; line(x - 3, y, x + 3, y, C.deep, true); }
+      legAt(24, Math.PI, C.far); legAt(47, 0, C.far);                        // 뒤쪽 다리(어둡게)
+      ell(34, 44 + bob, 19, 9.5, C.fur); ell(49, 41 + bob, 8.5, 9.5, C.fur);     // 몸통 · 가슴
+      ell(22, 42 + bob, 9.5, 10, C.fur);                                         // 엉덩이
+      ell(36, 50 + bob, 13, 3.6, C.lite, true);
+      if (style === 1) ell(52, 46 + bob, 5, 6, C.lite, true);
+      if (style === 2) { ell(27, 40 + bob, 7, 6, C.orange, true); ell(41, 44 + bob, 6, 5, C.deep, true); }
+      if (style === 3) for (const x of [22, 28, 34, 40, 46]) line(x, 35 + bob, x - 1, 43 + bob, C.deep, true);
+      ell(32, 37 + bob, 9, 2.2, C.glow, true);
+      legAt(22, 0, style === 4 ? C.deep : C.fur); legAt(49, Math.PI, style === 4 ? C.deep : C.fur); // 앞쪽 다리
+      const hx = 58, hy = 31 + bob + sin(a * 2) * .6;
+      limb(51, 36 + bob, 55, 41 + bob, 1.2, C.collar); ell(55.5, 42.5 + bob, 1.6, 1.6, C.bell, true);
+      tri(hx - 7, hy - 4, hx - 6, hy - 15, hx, hy - 7, style === 2 ? C.orange : point); tri(hx + 1, hy - 7, hx + 5, hy - 15, hx + 8, hy - 4, style === 2 ? C.deep : point); tri(hx + 2.5, hy - 7, hx + 5, hy - 12, hx + 6.5, hy - 5, C.ear);
+      ell(hx, hy, 10, 8.5, C.fur); ell(hx + 6.5, hy + 3.5, 4.6, 3.6, style === 4 ? shade(fur, dark ? 0.5 : -0.05) : C.lite);
+      ell(hx - 3, hy - 5.5, 3.5, 1.5, C.glow, true);
+      if (style === 2) ell(hx - 4, hy - 3, 5, 4.5, C.orange, true);
+      if (style === 3) { line(hx - 1, hy - 8, hx - 1, hy - 4, C.deep, true); line(hx + 2, hy - 8, hx + 2, hy - 5, C.deep, true); line(hx - 9, hy + 1, hx - 5, hy + 2, C.deep, true); }
+      if (style === 4) ell(hx + 4, hy + 1, 6, 5.5, C.deep, true), ell(hx + 7, hy + 4, 3.6, 2.6, shade(fur, dark ? 0.5 : -0.05), true);
+      if (eyes === 'closed') line(hx + 2, hy, hx + 6, hy, C.eye, true); else { ell(hx + 4, hy - .5, 2.1, 2.7, C.eye, true); set(hx + 3, hy - 2, C.pupil, true); }
+      set(hx + 10.5, hy + 2, C.nose, true); set(hx + 10.5, hy + 3, C.nose, true); set(hx + 9, hy + 5, C.mouth, true); set(hx + 8, hy + 5, C.mouth, true);
+      line(hx + 8, hy + 4, hx + 13, hy + 3, '#ffffff'); line(hx + 8, hy + 5, hx + 13, hy + 6, '#ffffff');
+    } else if (pose === 'sleep') {
+      // ── 식빵 자세로 잠자기 ──
+      const br = sin(a) * 1;
+      for (let t = 0; t <= 1; t += .02) ell(54 - 30 * t, 64 + sin(t * Math.PI) * 3.5, 3.2 - t * .8, 2.8 - t * .6, t > .7 ? tip : C.fur); // 몸을 감싼 꼬리
+      ell(36, 55 - br * .4, 21, 11.5 + br * .4, C.fur); ell(36, 60, 14, 4.5, C.lite, true);
+      if (style === 2) { ell(24, 52, 7, 6, C.orange, true); ell(49, 55, 6, 5, C.deep, true); }
+      if (style === 3) for (const x of [20, 26, 46, 52]) line(x, 46, x + (x < 36 ? -1 : 1), 53, C.deep, true);
+      ell(36, 44 + br * .3, 14.5, 11.5, C.shadow, true);
+      face(36, 42 + br * .5, 0, 2);
+      ell(29, 63, 4.5, 2.6, sock); ell(43, 63, 4.5, 2.6, sock);
+    } else {
+      // ── 앉은 모습 (정면) ──
+      const work = pose === 'work', happy = pose === 'happy', breath = work ? sin(a * 2) * .5 : sin(a) * .8;
+      const hy = 19 + (happy ? -2 : 0) + (work ? Math.abs(sin(a * 2)) * 1 : sin(a) * .6), hx = 36;
+      { const sway = happy ? 2 : 1; for (let t = 0; t <= 1; t += .02) ell(47 + 15 * t + sin(a + t * 2) * 1.5 * t * sway, 65 - sin(t * 2.2) * 6 - t * t * (6 + sin(a) * 5 * sway), 3.2 - t * .9, 3.2 - t * .9, t > .7 ? tip : C.fur);
+        if (style === 3) for (const t of [.35, .55]) { const x = 47 + 15 * t, y = 65 - sin(t * 2.2) * 6 - t * t * 6; line(x, y - 3, x + 1, y + 3, C.deep, true); } }
+      ell(36, 54, 15.5, 12.5, C.fur);                                   // 엉덩이 · 뒷다리
+      ell(23, 66, 5.5, 3, sock); ell(49, 66, 5.5, 3, sock);             // 뒷발
+      ell(36, 42 - breath * .3, 10.5, 13 + breath * .3, C.fur);         // 가슴
+      ell(36, 45, 5.5, 10, C.lite, true);
+      if (style === 2) { ell(27, 50, 6, 7, C.orange, true); ell(46, 56, 5, 6, C.deep, true); }
+      if (style === 3) for (const yy of [48, 53, 58]) { line(21, yy, 25, yy + 1, C.deep, true); line(51, yy, 47, yy + 1, C.deep, true); }
+      const tap = work ? (f % 4 < 2 ? -4 : 0) : 0, tap2 = work ? (f % 4 < 2 ? 0 : -4) : 0;
+      if (happy) { limb(29, 40, 23, 32 + sin(a * 2) * 2, 3, sock === C.fur ? C.fur : sock); limb(43, 40, 49, 32 - sin(a * 2) * 2, 3, sock === C.fur ? C.fur : sock); ell(22.5, 30.5 + sin(a * 2) * 2, 3.6, 3.2, sock); ell(49.5, 30.5 - sin(a * 2) * 2, 3.6, 3.2, sock); }
+      else { limb(31, 46, 31, 62 + tap, 3.3, style === 4 ? C.deep : C.fur); limb(41, 46, 41, 62 + tap2, 3.3, style === 4 ? C.deep : C.fur); ell(31, 65 + tap, 4.4, 2.8, sock); ell(41, 65 + tap2, 4.4, 2.8, sock);
+        line(36, 50, 36, 62, C.shadow, true); }
+      ell(hx, hy + 2, 14, 11.5, C.shadow, true);                        // 턱 밑 그늘
+      for (let x = -7; x <= 7; x++) { const y = hy + 11.5 + (1 - (x / 7) ** 2) * 1.6; set(hx + x, y, C.collar, true); set(hx + x, y + 1, C.collar, true); } ell(hx, hy + 14.5, 1.6, 1.6, C.bell, true);
+      face(hx, hy, pose === 'idle' && (f === 5 || f === 6) ? 1.5 : 0, 0);
+    }
     // 입체감: 오른쪽 아래 가장자리를 살짝 어둡게
     const base = px.slice();
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; if (base[i] !== C.fur) continue; const j = Math.min(N - 1, y + 2) * N + Math.min(N - 1, x + 2); if (!body[j] || y + 2 >= N) px[i] = C.shadow; }
@@ -90,7 +121,7 @@
   }
   function avatarURL(look) {
     const s = sprite(look, 'idle', 0), c = document.createElement('canvas'); c.width = 64; c.height = 64;
-    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(s, 6, 0, 60, 60, 2, 2, 60, 60); return c.toDataURL();
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(s, 20, 2, 32, 32, 0, 0, 64, 64); return c.toDataURL();
   }
 
   const CAT = ['.o......o.', 'oko....oko', 'okkooookko', 'okkkkkkkko', 'okekkkkeko', 'okbkppkbko', '.okkkkkko.', '.okkkkkkoo', '.okkkkkkok', '..oo..oo.o'];
@@ -310,12 +341,10 @@
     else if (e.seated && a.status === 'working') { pose = 'work'; f = Math.floor(t * 12 + i * 3); if (blink) eyes = 'closed'; }
     else if (blink) eyes = 'closed';
     const s = sprite(look, pose, f, eyes), sx = Math.round(e.x - 18), sy = Math.round(e.y - 35 + oy);
-    if (sleeping && i % 8 < 6) { // 빈백에 폭 파묻힘
-      g.drawImage(s, 0, 0, N, 52, sx, sy + 9, 36, 26);
-    } else {
-      if (!e.seated) { g.fillStyle = 'rgba(40,40,60,.16)'; g.beginPath(); g.ellipse(e.x, e.y, 11, 2.5, 0, 0, Math.PI * 2); g.fill(); }
-      g.drawImage(s, sx, sy, 36, 36);
-    }
+    if (e.px != null && Math.abs(e.x - e.px) > .05) e.face = e.x > e.px ? 1 : -1; e.px = e.x; // 걷는 방향을 본다
+    if (!e.seated && !sleeping) { g.fillStyle = 'rgba(40,40,60,.16)'; g.beginPath(); g.ellipse(e.x, e.y, pose === 'walk' ? 13 : 11, 2.5, 0, 0, Math.PI * 2); g.fill(); }
+    if (pose === 'walk' && e.face === -1) { g.save(); g.translate(sx + 36, sy); g.scale(-1, 1); g.drawImage(s, 0, 0, 36, 36); g.restore(); }
+    else g.drawImage(s, sx, sy + (sleeping ? 3 : 0), 36, 36);
     if (sleeping) { const ph = (t * 0.6 + i * 0.3) % 1; g.globalAlpha = 1 - ph; g.fillStyle = '#7d86ad'; g.font = 'bold 9px monospace'; g.fillText('z', e.x + 10 + ph * 6, e.y - 30 - ph * 14); g.globalAlpha = 1; }
   }
 

@@ -1,5 +1,5 @@
 {
- "version": "3.1.0",
+ "version": "3.2.0",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "682761f99fed7406fbb164e4416787c7abd6711349abb8008b76b7921aa97397",
+   "h": "195c576e4af547063682861ee2c0f3466beb34165e87a65fb6a21ffa7c7a8c5d",
    "n": 765
   },
   {
@@ -88,8 +88,8 @@
   },
   {
    "p": "public/office.js",
-   "h": "4032de1c177fa58388655126a2d4bfedd0404fe4d070b41486709d81e0ac1b08",
-   "n": 45818
+   "h": "c5f944bce0cbdd471cf30bed606e652bfd0ffc418071c0226473bee760031cef",
+   "n": 49338
   },
   {
    "p": "public/style.css",
