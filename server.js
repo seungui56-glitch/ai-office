@@ -73,6 +73,9 @@ try {
   if (fs.existsSync(STATE_FILE)) { const L = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); S = { ...S, ...L, settings: { ...S.settings, ...L.settings } }; }
 } catch (e) { console.error('state.json 읽기 실패, 백업 후 새로 시작:', e.message); try { fs.copyFileSync(STATE_FILE, STATE_FILE + '.bad'); } catch {} }
 S.decisions = S.decisions || [];
+// 회사(분야별 팀) — 예전 데이터는 회사 하나로 옮긴다
+if (!Array.isArray(S.companies) || !S.companies.length) S.companies = [{ id: uid(), name: '회사1', project: S.project || '', share: 100 }];
+for (const x of [...S.agents, ...S.tasks]) if (!S.companies.some(c => c.id === x.companyId)) x.companyId = S.companies[0].id;
 for (const a of S.agents) if (a.skillState === 'loading') a.skillState = (a.skills || []).length ? 'ok' : 'none';
 for (const t of S.tasks) { // 서버가 꺼졌다 켜진 경우: 하던 일은 이어서 하도록
   if (t.status === 'running') { t.status = 'todo'; t.note = '서버 재시작 — 이어서 진행'; t.activity = ''; }
@@ -95,8 +98,12 @@ function resetMinutes() { const m = /^(\d{1,2}):(\d{2})$/.exec(S.settings.resetT
 const budgetDay = (now = Date.now()) => ymd(new Date(now - resetMinutes() * 60000));
 function nextReset(now = Date.now()) { const d = new Date(now), rm = resetMinutes(); d.setHours(Math.floor(rm / 60), rm % 60, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); }
 const activeAgents = () => S.agents.filter(a => !a.off);
-const shareSum = () => activeAgents().reduce((s, a) => s + Math.max(0, +a.share || 0), 0) || 1;
-const shareOf = a => a.off ? 0 : Math.max(0, +a.share || 0) / shareSum();
+const compOf = id => S.companies.find(c => c.id === id) || S.companies[0];
+const compShare = c => Math.max(0, +c.share || 0) / (S.companies.reduce((s, x) => s + Math.max(0, +x.share || 0), 0) || 1); // 전체 사용량 중 이 회사 몫
+const team = cid => S.agents.filter(a => a.companyId === cid);
+const shareSum = cid => activeAgents().filter(a => a.companyId === cid).reduce((s, a) => s + Math.max(0, +a.share || 0), 0) || 1;
+const shareOf = a => a.off ? 0 : compShare(compOf(a.companyId)) * Math.max(0, +a.share || 0) / shareSum(a.companyId); // 회사 몫 × 회사 안에서의 직원 몫
+const busyIn = cid => [...running.keys()].some(id => (S.agents.find(a => a.id === id) || {}).companyId === cid);
 const realOn = () => S.settings.usageMode === 'real' && real && real.ok;
 // real 모드: 단위는 "5시간 한도의 %". 계정 전체 사용률을 직원들의 토큰 비율로 나눠 귀속시킨다.
 function usedOf(a) {
@@ -158,7 +165,8 @@ async function refreshReal() {
 }
 
 // ───────────────────────── 보고 / 피드 / 알림 ─────────────────────────
-function pushFeed(e) { const item = { id: uid(), t: Date.now(), ...e }; S.feed.push(item); if (S.feed.length > 400) S.feed.splice(0, S.feed.length - 400); save(); broadcast(); return item; }
+function pushFeed(e) { const item = { id: uid(), t: Date.now(), ...e };
+  if (!item.companyId) { const src = (item.taskId && S.tasks.find(t => t.id === item.taskId)) || (item.agentId && S.agents.find(a => a.id === item.agentId)); if (src) item.companyId = src.companyId; } S.feed.push(item); if (S.feed.length > 400) S.feed.splice(0, S.feed.length - 400); save(); broadcast(); return item; }
 function report(t, a, kind, text) {
   text = String(text || '').trim().slice(0, 6000);
   if (!text) return;
@@ -178,7 +186,7 @@ function notify(msg) {
 function tg(text) { if (S.settings.telegramToken && S.settings.telegramChatId) TG.send(text); }
 function addDecision(t, kind, text, options) {
   S.decisions = S.decisions.filter(d => !(d.taskId === t.id && d.kind === kind));
-  const d = { id: uid(), taskId: t.id, taskTitle: t.title, kind, text: String(text).slice(0, 1500), options: options || null, t: Date.now() };
+  const d = { id: uid(), taskId: t.id, companyId: t.companyId, taskTitle: t.title, kind, text: String(text).slice(0, 1500), options: options || null, t: Date.now() };
   S.decisions.push(d);
   pushFeed({ kind: 'question', text: `🙋 ${d.text}`, taskId: t.id, taskTitle: t.title, agentId: t.runBy, agentName: (S.agents.find(a => a.id === t.runBy) || {}).name });
   tg(`🙋 [확인 필요] ${t.title}\n${d.text}\n\n` + (options ? options.map((o, i) => `${i + 1}. ${o}`).join('\n') + '\n→ /선택 번호' : '→ /답 내용'));
@@ -235,23 +243,29 @@ async function designTeam(text) {
 }
 async function onboard(b) {
   if (b.skip) { S.onboarded = true; save(); broadcast(); return '건너뛰었어요.'; }
-  if (running.size) throw new Error('업무가 진행 중일 때는 팀을 바꿀 수 없어요. 일시정지 후 다시 시도하세요.');
+  const isNew = !!b.newCompany;
+  let c = isNew ? null : S.companies.find(x => x.id === b.companyId) || S.companies[0];
+  if (isNew && S.companies.length >= 8) throw new Error('회사는 최대 8개까지 만들 수 있어요.');
+  if (c && busyIn(c.id)) throw new Error('이 회사에서 업무가 진행 중일 때는 팀을 바꿀 수 없어요. 일시정지 후 다시 시도하세요.');
   const tpl = K.TEAMS.find(t => t.id === b.teamId), custom = str(b.custom, 100).trim();
   if (!tpl && !custom) throw new Error('업무를 선택하거나 직접 입력하세요.');
   const members = tpl ? tpl.team : await designTeam(custom);
-  if (running.size) throw new Error('업무가 진행 중일 때는 팀을 바꿀 수 없어요.');
-  for (const a of S.agents) fs.rmSync(skillDir(a), { recursive: true, force: true });
+  if (c && (busyIn(c.id) || !S.companies.includes(c))) throw new Error('이 회사에서 업무가 진행 중일 때는 팀을 바꿀 수 없어요.');
+  const title = tpl ? tpl.title : custom;
+  if (isNew) { c = { id: uid(), name: str(b.name, 20).trim() || `회사${S.companies.length + 1}`, project: title, share: num(b.share, 0, 1000, 50) }; S.companies.push(c); }
+  else { c.project = title; if (b.name != null && str(b.name, 20).trim()) c.name = str(b.name, 20).trim(); }
+  for (const a of team(c.id)) fs.rmSync(skillDir(a), { recursive: true, force: true });
   const share = Math.round(100 / members.length);
-  S.agents = members.map(m => ({ id: uid(), name: m.name, role: m.role, about: m.about || '', share, model: '', look: m.look, used: 0, skills: [], skillState: 'loading' }));
-  for (const t of S.tasks) if (t.status !== 'done') { t.agentId = 'auto'; if (t.status === 'paused' && t.pauseReason === 'budget') t.status = 'todo'; }
-  S.onboarded = true; S.project = tpl ? tpl.title : custom;
-  pushFeed({ kind: 'system', text: `🏢 "${S.project}" 팀을 꾸렸어요: ${S.agents.map(a => `${a.name}(${a.role})`).join(', ')}. GitHub에서 관련 기능을 가져오는 중…` });
+  const fresh = members.map(m => ({ id: uid(), companyId: c.id, name: m.name, role: m.role, about: m.about || '', share, model: '', look: m.look, used: 0, skills: [], skillState: 'loading' }));
+  S.agents = [...S.agents.filter(a => a.companyId !== c.id), ...fresh];
+  for (const t of S.tasks) if (t.companyId === c.id && t.status !== 'done') { t.agentId = 'auto'; if (t.status === 'paused' && t.pauseReason === 'budget') t.status = 'todo'; }
+  S.onboarded = true;
+  pushFeed({ kind: 'system', companyId: c.id, text: `🏢 ${c.name} — "${title}" 팀을 꾸렸어요: ${fresh.map(a => `${a.name}(${a.role})`).join(', ')}. GitHub에서 관련 기능을 가져오는 중…` });
   save(); broadcast();
-  const pairs = S.agents.map((a, i) => [a, members[i].kw]);
+  const pairs = fresh.map((a, i) => [a, members[i].kw]);
   (async () => { for (const [a, kw] of pairs) if (S.agents.includes(a)) await learnSkills(a, kw && kw.length ? kw : null, !tpl); setTimeout(tick, 200); })();
-  return `"${S.project}" 팀을 꾸렸어요.`;
+  return { message: `${c.name}: "${title}" 팀을 꾸렸어요.`, companyId: c.id };
 }
-
 // ───────────────────────── git 격리 작업 (worktree) ─────────────────────────
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, windowsHide: true }).trim();
 const gitTry = (cwd, args) => { try { return git(cwd, args); } catch { return null; } };
@@ -501,7 +515,7 @@ async function doWork(a, t) {
   }
   save(); broadcast(); setTimeout(tick, 300);
 }
-const needsReview = t => S.settings.autoReview && !t.reviewed && !t.noReview && activeAgents().length >= 2;
+const needsReview = t => S.settings.autoReview && !t.reviewed && !t.noReview && activeAgents().filter(a => a.companyId === t.companyId).length >= 2;
 
 function complete(a, t, extra) {
   const g = finishGit(t);
@@ -552,7 +566,7 @@ ${diff ? '\n# 변경된 파일\n' + diff.slice(0, 1200) + '\n' : ''}
 
 // 회의: 팀장이 열고 → 각자 의견 → 팀장이 하위 업무로 확정
 async function doMeeting(lead, t) {
-  const others = activeAgents().filter(x => x !== lead && !running.has(x.id) && remaining(x) > 0).slice(0, 3);
+  const others = activeAgents().filter(x => x !== lead && x.companyId === lead.companyId && !running.has(x.id) && remaining(x) > 0).slice(0, 3);
   const all = [lead, ...others];
   const rec = begin(all, t, 'meeting', '🗣️ 회의 중');
   t.status = 'running'; t.phase = 'meeting'; t.runBy = lead.id; t.note = ''; t.activity = '🗣️ 회의 중'; t.updatedAt = Date.now();
@@ -594,8 +608,8 @@ async function doMeeting(lead, t) {
     t.children = [];
     const shared = t.cwd || path.join(WORKSPACE, t.id); if (!t.cwd) fs.mkdirSync(shared, { recursive: true }); // 하위 업무는 같은 폴더에서 작업
     for (const p of plan) {
-      const owner = S.agents.find(x => x.name === String(p.owner || '').trim());
-      const c = { id: uid(), parentId: t.id, title: String(p.title).slice(0, 200), desc: `상위 업무: ${t.title}\n${t.desc ? t.desc.slice(0, 2000) + '\n' : ''}\n[회의에서 정한 내 담당]\n${String(p.detail || '').slice(0, 2000)}\n\n[회의 내용]\n${minutes}`, agentId: owner ? owner.id : 'auto', cwd: shared, date: budgetDay(), status: 'todo', createdAt: Date.now(), updatedAt: Date.now(), usage: 0, reports: [] };
+      const owner = team(t.companyId).find(x => x.name === String(p.owner || '').trim());
+      const c = { id: uid(), parentId: t.id, companyId: t.companyId, title: String(p.title).slice(0, 200), desc: `상위 업무: ${t.title}\n${t.desc ? t.desc.slice(0, 2000) + '\n' : ''}\n[회의에서 정한 내 담당]\n${String(p.detail || '').slice(0, 2000)}\n\n[회의 내용]\n${minutes}`, agentId: owner ? owner.id : 'auto', cwd: shared, date: budgetDay(), status: 'todo', createdAt: Date.now(), updatedAt: Date.now(), usage: 0, reports: [] };
       S.tasks.push(c); t.children.push(c.id);
     }
     t.status = 'collab'; t.phase = 'collab'; t.note = `하위 업무 ${plan.length}건 진행 중`;
@@ -656,11 +670,11 @@ function tick() {
   if (!waiting()) for (const a of activeAgents()) {
     if (running.has(a.id) || remaining(a) <= 0) continue;
     const ready = t => t.date <= today && !(t.notBefore > now);
-    const mine = t => t.agentId === a.id || t.agentId === 'auto';
+    const mine = t => t.agentId === a.id || (t.agentId === 'auto' && t.companyId === a.companyId);
     const work = S.tasks.filter(t => ready(t) && mine(t) && (t.status === 'todo' || (t.status === 'paused' && t.pauseReason === 'budget' && (t.agentId === 'auto' || t.runBy === a.id))))
       .filter(t => !(t.fixNotes || t.answer || t.sessionId) || !t.runBy || t.runBy === a.id || !S.agents.some(x => x.id === t.runBy && !x.off)) // 하던 사람이 이어서
       .sort((x, y) => (x.status === 'paused' ? 0 : 1) - (y.status === 'paused' ? 0 : 1) || (x.fixNotes || x.answer ? 0 : 1) - (y.fixNotes || y.answer ? 0 : 1) || x.createdAt - y.createdAt)[0];
-    const rev = S.tasks.find(t => t.status === 'review' && !t.reviewing && t.runBy !== a.id);
+    const rev = S.tasks.find(t => t.status === 'review' && !t.reviewing && t.runBy !== a.id && t.companyId === a.companyId);
     const job = rev && (!work || work.status === 'todo' && !work.fixNotes) ? [doReview, rev] : work ? [work.phase === 'final' ? doFinal : work.meeting ? doMeeting : doWork, work] : null;
     if (job) job[0](a, job[1]).catch(e => crash(job[1], e));
   }
@@ -687,7 +701,8 @@ function keepAwake() {
 function createTask(b) {
   const title = String(b.title || '').trim().slice(0, 200); if (!title) throw new Error('업무 제목을 입력하세요.');
   const today = budgetDay();
-  const t = { id: uid(), title, desc: String(b.desc || '').slice(0, 20000), agentId: S.agents.some(a => a.id === b.agentId) ? b.agentId : 'auto', cwd: String(b.cwd || '').trim().slice(0, 500),
+  const ag = S.agents.find(a => a.id === b.agentId);
+  const t = { id: uid(), title, companyId: ag ? ag.companyId : compOf(b.companyId).id, desc: String(b.desc || '').slice(0, 20000), agentId: ag ? ag.id : 'auto', cwd: String(b.cwd || '').trim().slice(0, 500),
     date: /^\d{4}-\d{2}-\d{2}$/.test(b.date) && b.date > today ? b.date : today, meeting: !!b.meeting, status: 'todo', createdAt: Date.now(), updatedAt: Date.now(), usage: 0, reports: [] };
   S.tasks.push(t); save(); broadcast(); setTimeout(tick, 200); return t;
 }
@@ -719,7 +734,8 @@ function answerDecision(d, { choice, text }) {
 const ST_KO = { todo: '대기', running: '진행 중', review: '검토 중', waiting: '답변 대기', collab: '협업 중', paused: '일시중단', done: '완료', failed: '실패' };
 function statusText() {
   const used = realOn() ? `5시간 ${Math.round(real.fiveHour.pct)}% · 주간 ${Math.round(real.week.pct)}%` : `오늘 ${Math.round(S.agents.reduce((s, a) => s + (a.used || 0), 0) / S.settings.dailyBudget * 100)}%`;
-  const lines = S.agents.map(a => { const r = running.get(a.id); return `${a.name}: ${a.off ? '휴가' : r ? `${r.kind === 'review' ? '검토' : r.kind === 'meeting' ? '회의' : '업무'} — ${r.task.title}` : remaining(a) <= 0 || waiting() ? '충전 중 💤' : '대기'}`; });
+  const many = S.companies.length > 1;
+  const lines = S.agents.map(a => { const r = running.get(a.id); return `${many ? '[' + compOf(a.companyId).name + '] ' : ''}${a.name}: ${a.off ? '휴가' : r ? `${r.kind === 'review' ? '검토' : r.kind === 'meeting' ? '회의' : '업무'} — ${r.task.title}` : remaining(a) <= 0 || waiting() ? '충전 중 💤' : '대기'}`; });
   const open = S.tasks.filter(t => t.status !== 'done' && t.date <= budgetDay());
   return `🏢 사용량 ${used}${waiting() ? ` (⏳ ${hm(S.limitUntil)}까지 대기)` : ''}\n${lines.join('\n')}\n\n📋 남은 업무 ${open.length}건${S.decisions.length ? ` · 🙋 답변 대기 ${S.decisions.length}건` : ''}`;
 }
@@ -730,11 +746,14 @@ async function onTelegram(text) {
   if (/^\/(list|목록)$/i.test(cmd)) { const l = S.tasks.filter(t => t.date <= budgetDay() && (t.status !== 'done' || budgetDay(t.doneAt) === budgetDay())); return l.length ? l.map(t => `[${ST_KO[t.status]}] ${t.title}`).join('\n').slice(0, 3500) : '오늘 할 일이 없어요.'; }
   if (/^\/(답|답변|answer)$/i.test(cmd)) { const d = S.decisions.find(d => d.kind === 'question'); if (!d) return '답변을 기다리는 질문이 없어요.'; return `"${d.taskTitle}" — ` + answerDecision(d, { text: arg }); }
   if (/^\/(선택|choose)$/i.test(cmd)) { const d = S.decisions.find(d => d.options); if (!d) return '선택을 기다리는 항목이 없어요.'; return `"${d.taskTitle}" — ` + answerDecision(d, { choice: parseInt(arg, 10) || 1 }); }
-  let body = text, meeting = false, agentId = 'auto';
+  let body = text, meeting = false, agentId = 'auto', companyId = S.companies[0].id;
+  if (/^\/(회사|company)$/i.test(cmd)) return S.companies.map(c => `${c.name}${c.project ? ' (' + c.project + ')' : ''} — 사용량 ${Math.round(compShare(c) * 100)}%`).join('\n') + '\n\n특정 회사에 지시: #회사이름 내용';
   if (/^\/(회의|meeting)$/i.test(cmd)) { body = arg; meeting = true; } else if (cmd.startsWith('/')) return '모르는 명령이에요. /도움말 을 보내 보세요.';
   const m = /^@(\S+)\s+([\s\S]+)/.exec(body); if (m) { const a = S.agents.find(a => a.name === m[1]); if (a) { agentId = a.id; body = m[2]; } }
   const [first, ...more] = body.split('\n');
-  const t = createTask({ title: first, desc: more.join('\n'), agentId, meeting });
+  const hc = /^#(\S+)\s+([\s\S]+)/.exec(first); let rest0 = first;
+  if (hc) { const c = S.companies.find(c => c.name === hc[1]); if (!c) return `"${hc[1]}" 회사를 찾지 못했어요. /회사 로 목록을 확인하세요.`; companyId = c.id; rest0 = hc[2]; }
+  const t = createTask({ title: rest0, desc: more.join('\n'), agentId, meeting, companyId });
   return `📋 등록했어요: "${t.title}"\n담당: ${agentId === 'auto' ? '자동 배정' : S.agents.find(a => a.id === agentId).name}${meeting ? ' (회의 후 진행)' : ''}`;
 }
 function startTelegram() {
@@ -763,7 +782,9 @@ function view() {
     }),
     tasks: S.tasks.map(t => { const { reports, desc, ...rest } = t; const last = reports && reports[reports.length - 1]; return { ...rest, desc: (desc || '').slice(0, 300), reportCount: reports ? reports.length : 0, lastReport: last ? { ...last, text: last.text.slice(0, 200) } : null }; }),
     feed: S.feed.slice(-80).map(f => ({ ...f, text: f.text.slice(0, 500) })),
-    decisions: S.decisions, onboarded: !!S.onboarded, project: S.project || '', version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
+    decisions: S.decisions, onboarded: !!S.onboarded,
+    companies: S.companies.map(c => { const tm = team(c.id); return { ...c, pct: Math.round(compShare(c) * 1000) / 10, used: tm.reduce((s, a) => s + usedOf(a), 0), budget: tm.reduce((s, a) => s + budgetOf(a), 0), agents: tm.length,
+      open: S.tasks.filter(t => t.companyId === c.id && t.status !== 'done').length, working: tm.filter(a => running.has(a.id)).length, asks: S.decisions.filter(d => d.companyId === c.id).length }; }), version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
   };
 }
 const clients = new Set();
@@ -816,7 +837,7 @@ async function api(req, res, url) {
         if (b.title != null && str(b.title, 200).trim()) t.title = str(b.title, 200).trim();
         if (b.desc != null) t.desc = str(b.desc, 20000);
         if (b.cwd != null && !t.wt) t.cwd = str(b.cwd, 500).trim();
-        if (b.agentId != null) t.agentId = S.agents.some(a => a.id === b.agentId) ? b.agentId : 'auto';
+        if (b.agentId != null) { const ag = S.agents.find(a => a.id === b.agentId && a.companyId === t.companyId); t.agentId = ag ? ag.id : 'auto'; }
         t.updatedAt = Date.now(); save(); broadcast(); setTimeout(tick, 200);
       }
       return json(res, 200, { ok: true });
@@ -827,7 +848,22 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, message: answerDecision(d, await readBody(req)) });
   }
   if (p === '/api/teams' && m === 'GET') return json(res, 200, { teams: K.TEAMS.map(t => ({ id: t.id, emoji: t.emoji, title: t.title, desc: t.desc, roles: t.team.map(x => x.role) })), catalog: K.catalogInfo });
-  if (p === '/api/onboard' && m === 'POST') return json(res, 200, { ok: true, message: await onboard(await readBody(req)) });
+  if (p === '/api/onboard' && m === 'POST') { const r = await onboard(await readBody(req)); return json(res, 200, typeof r === 'string' ? { ok: true, message: r } : { ok: true, ...r }); }
+  if (p === '/api/companies' && m === 'PATCH') { // 여러 회사의 이름·사용량 몫을 한 번에 저장
+    const b = await readBody(req);
+    for (const x of Array.isArray(b.companies) ? b.companies : []) { const c = S.companies.find(c => c.id === x.id); if (!c) continue; if (x.name != null && str(x.name, 20).trim()) c.name = str(x.name, 20).trim(); if (x.share != null) c.share = num(x.share, 0, 1000, c.share); }
+    if (!S.companies.some(c => c.share > 0)) S.companies[0].share = 100;
+    save(); broadcast(); setTimeout(tick, 200); return json(res, 200, { ok: true });
+  }
+  if ((mm = /^\/api\/companies\/(\w+)$/.exec(p)) && m === 'DELETE') {
+    const c = S.companies.find(c => c.id === mm[1]); if (!c) return json(res, 404, { error: '회사를 찾을 수 없습니다.' });
+    if (S.companies.length <= 1) return json(res, 400, { error: '회사는 하나 이상 있어야 해요.' });
+    if (busyIn(c.id)) return json(res, 409, { error: '업무가 진행 중인 회사는 삭제할 수 없어요.' });
+    for (const t of S.tasks.filter(t => t.companyId === c.id)) { cleanupGit(t); }
+    for (const a of team(c.id)) fs.rmSync(skillDir(a), { recursive: true, force: true });
+    S.tasks = S.tasks.filter(t => t.companyId !== c.id); S.agents = S.agents.filter(a => a.companyId !== c.id); S.decisions = S.decisions.filter(d => d.companyId !== c.id); S.companies = S.companies.filter(x => x !== c);
+    pushFeed({ kind: 'system', text: `🏢 ${c.name} 회사를 정리했어요.` }); save(); broadcast(); return json(res, 200, { ok: true });
+  }
   if ((mm = /^\/api\/agents\/(\w+)\/skills(?:\/([a-z0-9-]+\.md))?$/.exec(p))) {
     const a = S.agents.find(a => a.id === mm[1]); if (!a) return json(res, 404, { error: '직원을 찾을 수 없습니다.' });
     if (!mm[2] && m === 'POST') { if (a.skillState === 'loading') return json(res, 409, { error: '이미 가져오는 중이에요.' }); learnSkills(a); return json(res, 200, { ok: true }); }
@@ -836,9 +872,9 @@ async function api(req, res, url) {
     if (m === 'DELETE') { a.skills = a.skills.filter(x => x !== sk); try { fs.unlinkSync(path.join(skillDir(a), sk.file)); } catch {} save(); broadcast(); return json(res, 200, { ok: true }); }
   }
   if (p === '/api/agents' && m === 'POST') {
-    if (S.agents.length >= 8) return json(res, 400, { error: '직원은 최대 8명까지입니다.' });
-    const b = await readBody(req);
-    const a = { id: uid(), name: str(b.name, 20).trim() || '새 직원', role: str(b.role, 60), share: num(b.share, 0, 1000, 0), model: str(b.model, 60).trim(), look: clampLook(b.look), used: 0, about: str(b.about, 500).trim(), skills: [] };
+    const b = await readBody(req), co = compOf(b.companyId);
+    if (team(co.id).length >= 8) return json(res, 400, { error: '직원은 회사마다 최대 8명까지입니다.' });
+    const a = { id: uid(), companyId: co.id, name: str(b.name, 20).trim() || '새 직원', role: str(b.role, 60), share: num(b.share, 0, 1000, 0), model: str(b.model, 60).trim(), look: clampLook(b.look), used: 0, about: str(b.about, 500).trim(), skills: [] };
     S.agents.push(a); save(); broadcast();
     if (b.learn !== false && (a.role || a.about)) learnSkills(a); // 설명에 맞는 기능을 GitHub에서 자동으로 가져온다
     return json(res, 200, { ok: true, id: a.id });

@@ -8,7 +8,39 @@ let token = store.get('token') || '', state = null, es = null, lastFeedId = null
 const pctMode = () => state.usage && state.usage.unit === 'pct';
 const fmtU = n => pctMode() ? (Math.round((n || 0) * 10) / 10) + '%' : fmt(n);
 // 알림음 (Web Audio · 파일 없음)
-let onboardShown = false;
+let onboardShown = false, full = null, cur = store.get('company') || '';
+// 지금 보고 있는 회사의 직원·업무·보고만 골라 화면 상태로 쓴다
+function scope() {
+  if (!full.companies.some(c => c.id === cur)) cur = full.companies[0].id;
+  const mine = x => x.companyId === cur;
+  state = { ...full, agents: full.agents.filter(mine), tasks: full.tasks.filter(mine), feed: full.feed.filter(x => !x.companyId || mine(x)), decisions: full.decisions.filter(mine) };
+}
+function pickCompany(id) { cur = id; store.set('company', id); lastFeedId = null; scope(); render(); }
+function renderCompanies() {
+  const h = full.companies.map(c => `<button type="button" class="co${c.id === cur ? ' on' : ''}" data-id="${c.id}" title="${esc(c.project || '')}"><b>${esc(c.name)}</b>${c.project ? `<span class="pj">${esc(c.project)}</span>` : ''}<span class="sh">${Math.round(c.pct)}%</span>${c.working ? `<span class="wk">🏃${c.working}</span>` : ''}${c.asks ? `<span class="ask">🙋${c.asks}</span>` : ''}</button>`).join('')
+    + `<button type="button" class="co add" data-add="1">＋ 회사 추가</button><button type="button" class="co add" data-manage="1">⚙ 회사·사용량 관리</button>`;
+  const box = $('#companies'); if (box._h !== h) { box.innerHTML = h; box._h = h; }
+}
+$('#companies').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.add) openOnboard({ newCompany: true }); else if (b.dataset.manage) openCompanies(); else pickCompany(b.dataset.id); };
+function openCompanies() {
+  const row = c => `<div class="corow" data-id="${c.id}"><input name="name" maxlength="20" value="${esc(c.name)}" aria-label="회사 이름"><input name="share" type="number" min="0" max="1000" value="${c.share}" aria-label="사용량 몫"><span class="pc"></span><button type="button" class="btn sm danger" data-del="${c.id}" ${full.companies.length < 2 ? 'disabled' : ''}>삭제</button></div>`;
+  dlg.innerHTML = `<form method="dialog" id="cof"><h3>🏢 회사 · Claude 사용량 나누기</h3>
+    <p class="mute">회사마다 전체 Claude 사용량 중 몇 %를 쓸지 적으세요. 합이 100이 아니어도 비율대로 나눕니다(예: 70 과 30). 회사 안에서는 다시 직원별 배분대로 나뉩니다.</p>
+    <div class="corow head"><span>회사 이름</span><span>사용량 몫</span><span>실제 비율</span><span></span></div>
+    ${full.companies.map(row).join('')}
+    <div class="split" id="coSplit" style="margin-top:8px"></div>
+    <div class="actions"><button type="button" class="btn" id="coAdd">＋ 회사 추가</button><button type="button" class="btn" data-close>취소</button><button class="btn primary" value="ok">저장</button></div></form>`;
+  if (!dlg.open) dlg.showModal(); const f = $('#cof');
+  const paint = () => { const rows = [...f.querySelectorAll('.corow[data-id]')], sum = rows.reduce((s, r) => s + Math.max(0, +r.querySelector('[name=share]').value || 0), 0) || 1;
+    rows.forEach(r => r.querySelector('.pc').textContent = Math.round(Math.max(0, +r.querySelector('[name=share]').value || 0) / sum * 100) + '%');
+    $('#coSplit').innerHTML = rows.map((r, i) => { const p = Math.max(0, +r.querySelector('[name=share]').value || 0) / sum * 100; return p ? `<span style="width:${p}%;background:${Office.CLOTH[i % 8]}">${esc(r.querySelector('[name=name]').value)} ${Math.round(p)}%</span>` : ''; }).join(''); };
+  f.oninput = paint; paint();
+  $('#coAdd').onclick = () => openOnboard({ newCompany: true });
+  f.onclick = async e => { const id = e.target.dataset.del; if (!id) return; const c = full.companies.find(c => c.id === id);
+    if (confirm(`${c.name} 회사를 삭제할까요? 이 회사의 직원 ${c.agents}명과 업무가 모두 지워집니다.`)) { await api('DELETE', '/api/companies/' + id); dlg.close(); } };
+  f.onsubmit = async e => { if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
+    await api('PATCH', '/api/companies', { companies: [...f.querySelectorAll('.corow[data-id]')].map(r => ({ id: r.dataset.id, name: r.querySelector('[name=name]').value, share: +r.querySelector('[name=share]').value })) }); dlg.close(); toast('회사별 사용량을 저장했어요'); };
+}
 let actx = null;
 function chime(kind) {
   if (store.get('sound') === '0') return;
@@ -42,7 +74,7 @@ function start() {
   $('#login').hidden = true; $('#app').hidden = false;
   if (es) es.close();
   es = new EventSource('/api/events?t=' + encodeURIComponent(token));
-  es.onmessage = ev => { $('#conn').classList.add('on'); state = JSON.parse(ev.data); render(); };
+  es.onmessage = ev => { $('#conn').classList.add('on'); full = JSON.parse(ev.data); scope(); render(); };
   es.onerror = () => { $('#conn').classList.remove('on'); fetch('/api/state', { headers: { 'x-token': token } }).then(r => { if (r.status === 401) showLogin(); }).catch(() => {}); };
 }
 
@@ -50,10 +82,10 @@ function start() {
 const ST = { running: '진행 중', todo: '대기', review: '검토 중', waiting: '답변 대기', collab: '협업 중', paused: '일시중단', done: '완료', failed: '실패' };
 const agentName = id => id === 'auto' ? '자동 배정' : (state.agents.find(a => a.id === id) || {}).name || '?';
 function render() {
-  Office.setState(state);
+  Office.setState(state); renderCompanies();
   const bar = $('#hdUsageBar'); let pct;
   if (pctMode()) { const r = state.usage.real; pct = r.fiveHour.pct; $('#hdUsageTxt').textContent = `Claude 5시간 ${Math.round(pct)}% · 주간 ${Math.round(r.week.pct)}% (상한 ${state.settings.realCap}%)`; pct = pct / state.settings.realCap * 100; }
-  else { const used = state.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `오늘 사용량 ${Math.round(pct)}% (${fmt(used)} / ${fmt(total)})`; }
+  else { const used = full.agents.reduce((s, a) => s + (a.used || 0), 0), total = state.settings.dailyBudget; pct = used / total * 100; $('#hdUsageTxt').textContent = `${full.companies.length > 1 ? '전체 ' : ''}오늘 사용량 ${Math.round(pct)}% (${fmt(used)} / ${fmt(total)})`; }
   pct = Math.min(100, pct);
   $('#hdDay').textContent = state.day;
   bar.style.width = pct + '%'; bar.className = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : '';
@@ -156,7 +188,10 @@ $('#tasks').onclick = async e => {
 function renderAgents() {
   const sum = state.agents.reduce((s, a) => s + (a.off ? 0 : a.share), 0) || 1;
   const SL = { working: '🟢 업무 중', review: '🔍 동료 작업 검토 중', meeting: '🗣️ 회의 중', idle: '☕ 대기 중', sleep: '💤 충전 중 (사용량 소진/한도)', off: '🏖️ 휴가' };
-  let h = `<div class="panel"><div class="mute">${pctMode() ? 'Claude 5시간 사용량 배분' : '일일 사용량 배분'}</div><div class="split">` +
+  const co = full.companies.find(c => c.id === cur), cp = co.budget ? Math.min(100, co.used / co.budget * 100) : 0;
+  let h = `<div class="panel"><div class="row"><b style="flex:1">🏢 ${esc(co.name)}${co.project ? ' · ' + esc(co.project) : ''}</b><button class="btn sm" id="coEdit">사용량 몫 ${Math.round(co.pct)}% 변경</button></div>
+    <div class="bar" style="margin:4px 0"><u class="${cp >= 100 ? 'full' : cp >= 80 ? 'warn' : ''}" style="width:${cp}%"></u></div><div class="mute">이 회사 사용: ${fmtU(co.used)} / ${fmtU(co.budget)} (${Math.round(cp)}%)</div>
+    <div class="mute" style="margin-top:6px">${pctMode() ? '회사 안 직원별 배분 (Claude 5시간 사용량)' : '회사 안 직원별 배분'}</div><div class="split">` +
     state.agents.filter(a => !a.off && a.share > 0).map(a => `<span style="width:${a.share / sum * 100}%;background:${Office.CLOTH[Math.abs(a.look.cloth) % 8]}">${esc(a.name)} ${Math.round(a.share / sum * 100)}%</span>`).join('') + `</div></div>`;
   h += state.agents.map(a => {
     const pct = a.budget ? Math.min(100, a.used / a.budget * 100) : 0;
@@ -171,6 +206,7 @@ function renderAgents() {
 }
 $('#agents').onclick = e => {
   if (e.target.id === 'addAgent') return editAgent(null);
+  if (e.target.id === 'coEdit') return openCompanies();
   const c = e.target.closest('.agent'); if (c) editAgent(state.agents.find(a => a.id === c.dataset.id));
 };
 
@@ -241,7 +277,7 @@ $('#settings').onclick = async e => {
 // ── 업무 지시 ──
 $('#quick').onsubmit = async e => {
   e.preventDefault(); const title = $('#qTitle').value.trim(); if (!title) return $('#qTitle').focus();
-  await api('POST', '/api/tasks', { title, agentId: $('#qAgent').value, meeting: $('#qMeet').checked }); $('#qTitle').value = ''; $('#qMeet').checked = false; toast('업무를 지시했어요 ✅');
+  await api('POST', '/api/tasks', { title, agentId: $('#qAgent').value, meeting: $('#qMeet').checked, companyId: cur }); $('#qTitle').value = ''; $('#qMeet').checked = false; toast('업무를 지시했어요 ✅');
 };
 $('#qMore').onclick = () => openNewTask();
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) { document.body.dataset.tab = b.dataset.tab; store.set('tab', b.dataset.tab); } };
@@ -262,7 +298,7 @@ function openNewTask() {
   dlg.showModal(); const f = $('#ntf'); f.agentId.value = $('#qAgent').value;
   f.onsubmit = async e => {
     if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
-    await api('POST', '/api/tasks', { title: f.title.value, desc: f.desc.value, agentId: f.agentId.value, cwd: f.cwd.value, date: f.date.value, meeting: f.meeting.checked });
+    await api('POST', '/api/tasks', { title: f.title.value, desc: f.desc.value, agentId: f.agentId.value, cwd: f.cwd.value, date: f.date.value, meeting: f.meeting.checked, companyId: cur });
     $('#qTitle').value = ''; $('#qMeet').checked = false; dlg.close(); toast('업무를 지시했어요 ✅');
   };
 }
@@ -297,17 +333,19 @@ async function openTask(id) {
   };
 }
 // ── 처음 시작: 원하는 업무를 선택하세요 ──
-async function openOnboard() {
+async function openOnboard(opt = {}) {
   let data; try { data = await api('GET', '/api/teams'); } catch { return; }
-  const first = state.onboarded === false;
-  dlg.innerHTML = `<form method="dialog" id="obf"><h3>🏢 원하는 업무를 선택하세요</h3>
-    <p class="mute">고른 업무에 맞는 AI 직원 팀을 꾸리고, GitHub 공개 에이전트 모음(${data.catalog.count}종 · MIT)에서 각 직원에게 맞는 기능을 자동으로 가져와 저장합니다.${first ? '' : ' <b>지금 직원들은 새 팀으로 교체됩니다.</b>'}</p>
+  const isNew = !!opt.newCompany, first = state.onboarded === false && !isNew, co = full.companies.find(c => c.id === cur);
+  dlg.innerHTML = `<form method="dialog" id="obf"><h3>🏢 ${isNew ? '새 회사 만들기 — ' : first ? '' : esc(co.name) + ' — '}원하는 업무를 선택하세요</h3>
+    ${isNew ? `<div class="row"><div style="flex:2"><label>회사 이름</label><input name="coName" maxlength="20" value="회사${full.companies.length + 1}"></div><div style="flex:1"><label>Claude 사용량 몫</label><input name="coShare" type="number" min="0" max="1000" value="${Math.round(100 / (full.companies.length + 1))}"></div></div><p class="mute">사용량 몫은 다른 회사들과의 비율입니다. 나중에 "회사·사용량 관리"에서 바꿀 수 있어요.</p>` : ''}
+    <p class="mute">고른 업무에 맞는 AI 직원 팀을 꾸리고, GitHub 공개 에이전트 모음(${data.catalog.count}종 · MIT)에서 각 직원에게 맞는 기능을 자동으로 가져와 저장합니다.${first || isNew ? '' : ` <b>${esc(co.name)}의 지금 직원들은 새 팀으로 교체됩니다.</b>`}</p>
     <div class="teams">${data.teams.map(t => `<button type="button" class="team" data-id="${t.id}"><span class="em">${t.emoji}</span><b>${esc(t.title)}</b><span class="mute">${esc(t.desc)}</span><span class="roles">${t.roles.map(esc).join(' · ')}</span></button>`).join('')}</div>
     <label>목록에 없으면 직접 입력</label><div class="row"><input name="custom" maxlength="100" placeholder="예: 웹툰 제작, 논문 작성, 카페 창업 준비"><button class="btn primary" value="ok">이 업무로 시작</button></div>
     <div class="actions"><button type="button" class="btn" id="obSkip">${first ? '건너뛰기 (기본 직원으로 시작)' : '취소'}</button></div></form>`;
   if (!dlg.open) dlg.showModal();
-  const go = async body => { dlg.querySelectorAll('button').forEach(b => b.disabled = true); toast('팀을 꾸리는 중이에요…');
-    try { const r = await api('POST', '/api/onboard', body); dlg.close(); document.body.dataset.tab = 'agents'; toast(r.message); } catch { dlg.querySelectorAll('button').forEach(b => b.disabled = false); } };
+  const go = async body => { const f = $('#obf'); if (isNew) Object.assign(body, { newCompany: true, name: f.coName.value, share: +f.coShare.value }); else body.companyId = cur;
+    dlg.querySelectorAll('button').forEach(b => b.disabled = true); toast('팀을 꾸리는 중이에요…');
+    try { const r = await api('POST', '/api/onboard', body); dlg.close(); document.body.dataset.tab = 'agents'; if (r.companyId) { cur = r.companyId; store.set('company', cur); lastFeedId = null; } toast(r.message); } catch { dlg.querySelectorAll('button').forEach(b => b.disabled = false); } };
   dlg.querySelector('.teams').onclick = e => { const b = e.target.closest('.team'); if (b) go({ teamId: b.dataset.id }); };
   $('#obf').onsubmit = e => { e.preventDefault(); const v = $('#obf').custom.value.trim(); if (v) go({ custom: v }); };
   $('#obSkip').onclick = async () => { if (first) await api('POST', '/api/onboard', { skip: true }); dlg.close(); };
@@ -332,7 +370,7 @@ function editAgent(a) {
   paint(); dlg.showModal(); const f = $('#af');
   f.onsubmit = async e => {
     if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
-    const body = { name: f.name.value, role: f.role.value, about: f.about.value, share: +f.share.value, model: f.model.value, look }; if (!a) body.learn = f.learn.checked;
+    const body = { name: f.name.value, role: f.role.value, about: f.about.value, share: +f.share.value, model: f.model.value, look }; if (!a) { body.learn = f.learn.checked; body.companyId = cur; }
     await (a ? api('PATCH', '/api/agents/' + a.id, body) : api('POST', '/api/agents', body)); dlg.close(); if (!a && body.learn) toast('채용했어요. GitHub에서 관련 기능을 가져옵니다 📚');
   };
   if (a) {

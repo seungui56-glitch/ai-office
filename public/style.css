@@ -44,6 +44,11 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; backgr
 .dot { width: 12px; height: 12px; border: 2px solid var(--line); border-radius: 50%; background: var(--red); flex: none; }
 .dot.on { background: var(--mint); }
 
+#companies { display: flex; gap: 6px; padding: 8px 12px 0; max-width: 1500px; margin: 0 auto; overflow-x: auto; }
+.co { display: flex; gap: 6px; align-items: center; background: #fff; border: 2px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; flex: none; box-shadow: 2px 2px 0 rgba(74, 51, 64, .2); }
+.co.on { background: var(--pink); color: #fff; } .co .pj { font-size: 11px; opacity: .85; } .co .sh { font-size: 11px; background: var(--yellow); color: var(--ink); border: 2px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.co .ask { font-size: 11px; background: #fff7c9; color: var(--ink); border-radius: 4px; padding: 0 3px; } .co .wk { font-size: 11px; } .co.add { border-style: dashed; color: var(--mute); box-shadow: none; }
+.corow { display: grid; grid-template-columns: 1fr 90px 60px auto; gap: 6px; align-items: center; margin-top: 6px; } .corow.head { font-size: 12px; color: var(--mute); } .corow .pc { font-weight: 700; text-align: right; }
 /* 레이아웃 */
 main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; padding: 12px; max-width: 1500px; margin: 0 auto; align-items: start; }
 #left, #right { display: grid; gap: 10px; min-width: 0; }
