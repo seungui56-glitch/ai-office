@@ -14,9 +14,16 @@
   <form id="loginForm" class="card">
     <img id="loginIcon" alt="" width="96" height="96">
     <h1>AI 오피스</h1>
-    <p>비밀번호를 입력하세요</p>
-    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호">
-    <button class="btn primary">출근하기</button>
+    <div id="pairBox">
+      <p id="pairMsg">본사 PC에 연결을 요청하는 중…</p>
+      <p class="pairtag" id="pairTag"></p>
+      <button type="button" class="btn sm" id="usePw">비밀번호로 들어가기</button>
+    </div>
+    <div id="pwBox" hidden>
+      <p>비밀번호를 입력하세요</p>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+      <button class="btn primary">출근하기</button>
+    </div>
     <p id="loginErr" class="err"></p>
   </form>
 </div>
@@ -59,6 +66,7 @@
           <button class="btn primary">지시 ▶</button>
         </div>
       </form>
+      <div id="devreq"></div>
       <div id="decisions"></div>
       <nav id="tabs">
         <button data-tab="tasks">📋 할 일</button>

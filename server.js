@@ -62,7 +62,7 @@ let S = {
     autoReview: true,         // 완료 전 다른 직원이 검토
     gitMode: 'merge',         // merge: 격리 작업 후 자동 병합 / branch: 브랜치만 남김 / off: 폴더에서 직접 작업
     telegramToken: '', telegramChatId: '', telegramVerbose: false,
-    internet: false, officeCode: '', // 인터넷 어디서나 접속(터널)과 사무실 코드
+    internet: false, officeId: '', // 인터넷 어디서나 접속(터널)과 사무실 아이디
     updateRepo: '', updateBranch: 'main', autoUpdate: true, // 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
   },
   agents: [
@@ -108,6 +108,9 @@ function guessTheme(text) {
   const m = [[/게임/, 'game'], [/영화|드라마|촬영|시나리오|영상 ?제작/, 'film'], [/유튜브|방송|sns|콘텐츠|웹툰|만화|음악|팟캐스트/i, 'studio'], [/마케팅|홍보|광고|브랜드/, 'market'], [/쇼핑|판매|스토어|창업|카페|가게/, 'shop'], [/데이터|통계|ai|인공지능/i, 'data'], [/리서치|조사|연구|논문|보고서|투자|법률/, 'research'], [/글|책|출판|소설|번역|작가/, 'writing'], [/앱|웹|개발|코딩|프로그램|사이트|서버/, 'tech']].find(([re]) => re.test(t));
   return m ? m[1] : 'cozy';
 }
+if (!Array.isArray(S.devices)) S.devices = [];
+if (S.settings.officeCode && !S.settings.officeId) S.settings.officeId = S.settings.officeCode; delete S.settings.officeCode;
+if (process.env.OFFICE_ID_INIT && !S.settings.officeId && TUN.isId(process.env.OFFICE_ID_INIT)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_INIT); S.settings.internet = true; }
 for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);
 const compOf = id => S.companies.find(c => c.id === id) || S.companies[0];
 const compShare = c => Math.max(0, +c.share || 0) / (S.companies.reduce((s, x) => s + Math.max(0, +x.share || 0), 0) || 1); // 전체 사용량 중 이 회사 몫
@@ -794,7 +797,8 @@ function view() {
     }),
     tasks: S.tasks.map(t => { const { reports, desc, ...rest } = t; const last = reports && reports[reports.length - 1]; return { ...rest, desc: (desc || '').slice(0, 300), reportCount: reports ? reports.length : 0, lastReport: last ? { ...last, text: last.text.slice(0, 200) } : null }; }),
     feed: S.feed.slice(-80).map(f => ({ ...f, text: f.text.slice(0, 500) })),
-    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), code: S.settings.officeCode || '' },
+    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), id: S.settings.officeId || '', idError },
+    devices: S.devices.map(d => ({ id: d.id, name: d.name, approved: !!d.approved, at: d.at, seen: d.seen || 0 })),
     companies: S.companies.map(c => { const tm = team(c.id); return { ...c, pct: Math.round(compShare(c) * 1000) / 10, used: tm.reduce((s, a) => s + usedOf(a), 0), budget: tm.reduce((s, a) => s + budgetOf(a), 0), agents: tm.length,
       open: S.tasks.filter(t => t.companyId === c.id && t.status !== 'done').length, working: tm.filter(a => running.has(a.id)).length, asks: S.decisions.filter(d => d.companyId === c.id).length }; }), version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
   };
@@ -811,8 +815,37 @@ setInterval(() => { for (const c of clients) c.write('event: ping\ndata: 1\n\n')
 
 function startTunnel() {
   if (!S.settings.internet) { TUN.stop(); broadcast(); return; }
-  if (!TUN.isCode(S.settings.officeCode)) { S.settings.officeCode = TUN.newCode(); save(); }
-  TUN.start({ port: PORT, dataDir: DATA, code: S.settings.officeCode, onChange: broadcast });
+  if (!TUN.isId(S.settings.officeId)) { TUN.stop(); broadcast(); return; }
+  TUN.start({ port: PORT, dataDir: DATA, code: S.settings.officeId, onChange: broadcast });
+}
+// 사무실 아이디 정하기: 이미 다른 사무실이 쓰고 있는 아이디면 받지 않는다 (확인은 최선 노력 — 그 사무실이 켜져 있을 때만 알 수 있다)
+let idError = '';
+async function setOfficeId(raw) {
+  const id = TUN.cleanId(raw);
+  if (!id) { S.settings.officeId = ''; S.settings.internet = false; idError = ''; save(); startTunnel(); return; }
+  if (!TUN.isId(id)) { idError = '아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 로 정해 주세요.'; broadcast(); return; }
+  if (id !== S.settings.officeId) {
+    let other = ''; try { other = await TUN.resolve(id); } catch {}
+    if (other && other !== TUN.status().url) { let alive = false; try { alive = (await fetch(other + '/api/hello', { signal: AbortSignal.timeout(8000) })).ok; } catch {} if (alive) { idError = `"${id}" 는 이미 다른 사무실이 쓰고 있어요. 다른 아이디를 정해 주세요.`; broadcast(); return; } }
+  }
+  idError = ''; S.settings.officeId = id; S.settings.internet = true; save(); startTunnel();
+}
+// ── 기기 연결: 같은 아이디를 넣은 기기가 접속을 요청하면 본사 화면에서 한 번 허용한다. 허용된 기기는 비밀번호 없이 들어온다.
+const devKey = t => crypto.createHash('sha256').update('k:' + t).digest('hex').slice(0, 16);
+const hmac = (k, n) => crypto.createHmac('sha256', k).update(n).digest('hex');
+const devByToken = tok => S.devices.find(d => d.approved && d.token && safeEq(tok, d.token));
+function pair(b) {
+  const id = str(b.id, 40), secret = str(b.secret, 80); if (!/^[0-9a-f]{16,40}$/.test(id) || secret.length < 16) return { error: '잘못된 요청' };
+  const now = Date.now(); S.devices = S.devices.filter(d => d.approved || now - d.at < 10 * 60000);
+  let d = S.devices.find(d => d.id === id);
+  if (d && !safeEq(crypto.createHash('sha256').update(secret).digest('hex'), d.secretHash)) return { error: '잘못된 요청' };
+  if (!d) {
+    if (S.devices.filter(d => !d.approved).length >= 5) return { error: '연결 요청이 너무 많아요. 잠시 뒤 다시 시도하세요.' };
+    d = { id, name: str(b.name, 30).trim() || '새 기기', secretHash: crypto.createHash('sha256').update(secret).digest('hex'), approved: false, at: now }; S.devices.push(d);
+    pushFeed({ kind: 'system', text: `📱 새 기기 "${d.name} · ${id.slice(0, 4)}" 가 연결을 요청했어요. 허용하려면 화면 위의 버튼을 누르세요.` }); save(); broadcast();
+  }
+  if (d.approved) return { token: d.token };
+  return { pending: true, tag: id.slice(0, 4) };
 }
 // ───────────────────────── HTTP ─────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -832,8 +865,21 @@ async function api(req, res, url) {
     f.n++; if (f.n >= 8) { f.until = Date.now() + 600000; f.n = 0; } loginFails.set(ip, f);
     return setTimeout(() => json(res, 401, { error: '비밀번호가 틀렸습니다.' }), 600);
   }
+  if (p === '/api/hello') return json(res, 200, { app: 'ai-office', version: VERSION, id: !!S.settings.officeId });
+  if (p === '/api/pair' && m === 'POST') { const r = pair(await readBody(req)); return json(res, r.error ? 400 : 200, r); }
+  // 앱이 주소가 바뀐 사무실에 로그인 정보를 넘기기 전에, 진짜 내 사무실인지 확인하는 용도 (로그인 정보를 아는 쪽만 맞는 답을 낼 수 있다)
+  if (p === '/api/proof') { const k = url.searchParams.get('k') || '', n = str(url.searchParams.get('n'), 80); const t = [TOKEN, ...S.devices.filter(d => d.approved && d.token).map(d => d.token)].find(t => devKey(t) === k); return t && n.length >= 16 && TUN.status().url ? json(res, 200, { mac: hmac(t, n + '|' + TUN.status().url) }) : json(res, 404, { error: 'unknown' }); }
   const tok = req.headers['x-token'] || url.searchParams.get('t') || '';
-  if (!safeEq(tok, TOKEN)) return json(res, 401, { error: 'unauthorized' });
+  const dev = safeEq(tok, TOKEN) ? null : devByToken(tok);
+  if (!safeEq(tok, TOKEN) && !dev) return json(res, 401, { error: 'unauthorized' });
+  if (dev && Date.now() - (dev.seen || 0) > 600000) { dev.seen = Date.now(); save(); }
+  let dm;
+  if ((dm = /^\/api\/devices\/([0-9a-f]+)$/.exec(p))) {
+    const d = S.devices.find(d => d.id === dm[1]); if (!d) return json(res, 404, { error: '기기를 찾을 수 없습니다.' });
+    if (m === 'DELETE') { S.devices = S.devices.filter(x => x !== d); pushFeed({ kind: 'system', text: `📱 "${d.name}" 기기의 연결을 끊었어요.` }); }
+    else if (m === 'POST') { const b = await readBody(req); if (b.action === 'approve') { d.approved = true; d.token = crypto.randomBytes(32).toString('hex'); pushFeed({ kind: 'system', text: `📱 "${d.name}" 기기를 연결했어요.` }); } else S.devices = S.devices.filter(x => x !== d); }
+    save(); broadcast(); return json(res, 200, { ok: true });
+  }
 
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -939,7 +985,7 @@ async function api(req, res, url) {
     if (b.telegramVerbose != null) s.telegramVerbose = !!b.telegramVerbose;
     if (b.autoUpdate != null) s.autoUpdate = !!b.autoUpdate;
     if (b.internet != null && !!b.internet !== !!s.internet) { s.internet = !!b.internet; setTimeout(startTunnel, 100); }
-    if (b.newOfficeCode && s.internet) { s.officeCode = TUN.newCode(); setTimeout(startTunnel, 100); }
+    if (b.officeId != null && TUN.cleanId(b.officeId) !== s.officeId) setTimeout(() => setOfficeId(b.officeId), 50);
     if (b.updateRepo != null) { const r = str(b.updateRepo, 150).trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''); if (!r || UPD.validRepo(r)) { if (r !== s.updateRepo) setTimeout(checkUpdate, 500); s.updateRepo = r; } }
     if (b.updateBranch != null && /^[\w.\/-]{1,60}$/.test(b.updateBranch)) s.updateBranch = b.updateBranch;
     if (typeof b.telegramToken === 'string' && b.telegramToken.trim()) { s.telegramToken = /^\d+:[\w-]{20,}$/.test(b.telegramToken.trim()) ? b.telegramToken.trim() : s.telegramToken; }

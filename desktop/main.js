@@ -18,7 +18,7 @@ let win = null, tray = null, quitting = false, serverOn = false;
 // 연결 방식: host = 이 PC가 본사(서버 실행), remote = 다른 PC의 사무실에 접속만 한다
 const MODE_FILE = path.join(DATA, 'mode.json');
 const TUN = require(path.join(ROOT, 'lib', 'tunnel.js'));
-const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && (/^https?:\/\//i.test(m.url) || TUN.isCode(m.code)))) return m; } catch {} return null; };
+const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && (/^https?:\/\//i.test(m.url) || TUN.isId(m.code)))) return m; } catch {} return null; };
 const writeMode = m => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(MODE_FILE, JSON.stringify(m)); };
 let mode = null;
 
@@ -62,7 +62,7 @@ async function startServer() {
   catch (e) { dialog.showErrorBox('AI 오피스', '서버를 시작하지 못했어요.\n' + e.message); app.quit(); return false; }
 }
 async function choose(v) {
-  if (v && v.mode === 'remote' && TUN.isCode(v.url)) v = { mode: 'remote', code: TUN.cleanCode(v.url), url: '' };
+  if (v && v.mode === 'remote' && TUN.isId(v.url)) v = { mode: 'remote', code: TUN.cleanId(v.url), url: '' };
   if (v && v.mode === 'remote' && (v.code || /^https?:\/\/[^\s]+$/i.test(String(v.url || '')))) {
     const next = v.code ? { mode: 'remote', code: v.code, url: '' } : { mode: 'remote', url: String(v.url).replace(/\/+$/, '') };
     if (serverOn) { // 본사로 돌던 PC를 접속용으로 바꾸면 서버를 내려야 하므로 다시 시작한다
@@ -72,6 +72,12 @@ async function choose(v) {
     }
     mode = next; writeMode(mode);
   } else if (v && v.mode === 'host') {
+    if (v.id) { // 아이디를 정해 본사로 시작: 이미 켜져 있는 사무실이 쓰는 아이디면 막는다
+      if (!TUN.isId(v.id)) return showChooser('아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 로 정해 주세요.');
+      let other = ''; try { other = await TUN.resolve(v.id); } catch {}
+      if (other) { let alive = false; try { alive = (await fetch(other + '/api/hello', { signal: AbortSignal.timeout(8000) })).ok; } catch {} if (alive) return showChooser('이 아이디의 사무실이 이미 켜져 있어요. 그 사무실에 연결하려면 "연결하기"를 누르세요.'); }
+      process.env.OFFICE_ID_INIT = TUN.cleanId(v.id);
+    }
     mode = { mode: 'host' }; writeMode(mode);
     if (!(await startServer())) return;
   } else return;
@@ -90,7 +96,7 @@ function buildMenus() {
     { label: host ? '완전히 종료 (작업 중단)' : '종료', click: () => { quitting = true; app.quit(); } },
   ];
   if (!tray) { tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.on('click', show); }
-  tray.setToolTip(host ? 'AI 오피스 — 실행 중' : mode ? 'AI 오피스 — ' + (mode.code ? '사무실 코드로' : mode.url + ' 에') + ' 접속' : 'AI 오피스');
+  tray.setToolTip(host ? 'AI 오피스 — 실행 중' : mode ? 'AI 오피스 — ' + (mode.code ? '아이디 ' + mode.code + ' 로' : mode.url + ' 에') + ' 접속' : 'AI 오피스');
   tray.setContextMenu(Menu.buildFromTemplate(items));
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: '메뉴', submenu: items.slice(1) }]));
 }
@@ -107,7 +113,7 @@ function ensureWin() {
   win.webContents.on('did-fail-load', (e, code, desc, url, isMain) => {
     if (!isMain || !mode || mode.mode !== 'remote' || !mode.url || !url.startsWith(mode.url) || code === -3) return;
     if (mode.code && !retried) { retried = true; return loadOffice(true); } // 주소가 바뀌었을 수 있으니 코드로 한 번 더 찾아본다
-    showChooser('접속하지 못했어요. 본사 PC가 켜져 있는지, ' + (mode.code ? '코드가' : '주소가') + ' 맞는지 확인하세요. (' + desc + ')');
+    showChooser('접속하지 못했어요. 본사 PC가 켜져 있는지, ' + (mode.code ? '아이디가' : '주소가') + ' 맞는지 확인하세요. (' + desc + ')');
   });
   win.webContents.on('did-finish-load', () => { if (mode && mode.url && win.webContents.getURL().startsWith(mode.url)) retried = false; });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
@@ -127,16 +133,25 @@ function showChooser(err) {
 let retried = false, resolving = false;
 async function loadOffice(again) {
   ensureWin();
-  if (mode.mode !== 'remote') return win.loadURL(`http://localhost:${PORT}/`);
+  if (mode.mode !== 'remote') return win.loadURL(`http://localhost:${PORT}/#t=` + crypto.createHash('sha256').update('ai-office:' + password()).digest('hex')); // 본사 창은 로그인·기기 허용 없이 바로 들어간다
   if (mode.code && (again || !mode.url)) { // 사무실 코드로 지금 주소를 찾는다 (본사 PC를 켤 때마다 주소가 바뀜)
     if (resolving) return; resolving = true;
     let url = '', err = '';
     try { url = await TUN.resolve(mode.code); } catch (e) { err = e.message; } finally { resolving = false; }
-    if (!url) return showChooser(err ? '코드 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 코드의 사무실을 찾지 못했어요. 본사 PC가 켜져 있고 "인터넷 어디서나 접속"이 켜져 있는지 확인하세요.');
+    if (!url) return showChooser(err ? '아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 아이디의 사무실을 찾지 못했어요. 본사 PC가 켜져 있는지, 아이디가 맞는지 확인하세요. 처음이라면 "이 PC에서 시작"을 누르세요.');
     if (again && url === mode.url && !retried && win.webContents.getURL().startsWith(url)) return; // 주소는 그대로 — 잠깐 끊긴 것이니 화면이 알아서 다시 잇는다
     mode.url = url; writeMode(mode);
   }
-  win.loadURL(mode.url + '/' + (mode.token ? '#t=' + mode.token : ''));
+  // 아이디로 찾은 주소에는, 진짜 내 사무실임을 확인한 뒤에만 로그인 정보를 넘긴다 (남이 같은 아이디로 가짜 주소를 올려도 넘어가지 않게)
+  let pass = !!mode.token && !mode.code;
+  if (mode.token && mode.code) {
+    try {
+      const n = crypto.randomBytes(16).toString('hex'), k = crypto.createHash('sha256').update('k:' + mode.token).digest('hex').slice(0, 16);
+      const j = await (await fetch(`${mode.url}/api/proof?k=${k}&n=${n}`, { signal: AbortSignal.timeout(10000) })).json();
+      pass = j.mac === crypto.createHmac('sha256', mode.token).update(n + '|' + mode.url).digest('hex');
+    } catch {}
+  }
+  win.loadURL(mode.url + '/' + (pass ? '#t=' + mode.token : ''));
 }
 function show() { if (win) { win.show(); win.focus(); return; } if (!mode) return showChooser(); loadOffice(!!mode.code); }
 

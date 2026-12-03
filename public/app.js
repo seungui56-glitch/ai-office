@@ -67,7 +67,26 @@ async function api(method, url, body) {
 }
 
 // ── 로그인 ──
-function showLogin() { if (es) es.close(); $('#app').hidden = true; $('#login').hidden = false; $('#loginIcon').src = avatar({ hair: 3, cloth: 0, style: 1 }); $('#pw').focus(); }
+// 기기 연결: 비밀번호 대신, 본사 화면에서 "허용"을 한 번 누르면 이 기기가 등록된다
+const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+const devName = () => { const u = navigator.userAgent; return /Android/i.test(u) ? '안드로이드 휴대폰' : /iPhone|iPad/i.test(u) ? '아이폰' : /Windows/i.test(u) ? '윈도우 PC' : /Mac/i.test(u) ? '맥' : '다른 기기'; };
+let pairTimer = null;
+function showLogin() {
+  if (es) es.close(); polling = false; $('#app').hidden = true; $('#login').hidden = false; $('#loginIcon').src = avatar({ hair: 3, cloth: 0, style: 1 });
+  $('#pairBox').hidden = false; $('#pwBox').hidden = true; clearInterval(pairTimer);
+  let id = store.get('devId'), secret = store.get('devSecret'); if (!id || !secret) { id = rnd(10); secret = rnd(24); store.set('devId', id); store.set('devSecret', secret); }
+  const ask = async () => {
+    if ($('#login').hidden) return clearInterval(pairTimer);
+    try {
+      const r = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ id, secret, name: devName() }) }), j = await r.json();
+      if (j.token) { clearInterval(pairTimer); token = j.token; store.set('token', token); return start(); }
+      if (j.pending) { $('#pairMsg').textContent = '본사 PC 화면에서 이 기기를 "허용"해 주세요.'; $('#pairTag').textContent = devName() + ' · ' + j.tag; }
+      else $('#pairMsg').textContent = j.error || '연결 요청에 실패했어요.';
+    } catch { $('#pairMsg').textContent = '본사 PC에 연결할 수 없어요. 잠시 뒤 다시 시도합니다…'; }
+  };
+  ask(); pairTimer = setInterval(ask, 2500);
+}
+$('#usePw').onclick = () => { $('#pairBox').hidden = true; $('#pwBox').hidden = false; $('#pw').focus(); };
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#loginErr').textContent = '';
   try { const j = await api('POST', '/api/login', { password: $('#pw').value }); token = j.token; store.set('token', token); start(); }
@@ -125,7 +144,7 @@ function render() {
   if (sel._h !== opts) { const v = sel.value; sel.innerHTML = opts; sel._h = opts; if (v) sel.value = v; }
 
   if (state.onboarded === false && !onboardShown && !dlg.open) { onboardShown = true; openOnboard(); }
-  renderDecisions(); renderTasks(); renderBoard(); renderAgents(); renderFeed();
+  renderDevReq(); renderDecisions(); renderTasks(); renderBoard(); renderAgents(); renderFeed();
   if (!settingsDrawn || !$('#settings').contains(document.activeElement)) renderSettings();
 }
 
@@ -184,6 +203,12 @@ $('#leftTabs').onclick = e => { const b = e.target.closest('button'); if (b) { d
 if (store.get('left')) document.body.dataset.left = store.get('left');
 
 // ── 결정함: 직원이 물어본 것 / 실패 / 병합 충돌 ──
+function renderDevReq() {
+  const box = $('#devreq'), list = (full.devices || []).filter(d => !d.approved), key = list.map(d => d.id).join();
+  if (box._k === key) return; if (list.length && key !== '' && box._k !== undefined && list.some(d => !(box._k || '').includes(d.id))) chime('ask'); box._k = key;
+  box.innerHTML = list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
+}
+$('#devreq').addEventListener('click', async e => { const b = e.target.closest('[data-dev]'); if (b) await api('POST', '/api/devices/' + b.dataset.dev, { action: b.dataset.act }); });
 function renderDecisions() {
   const box = $('#decisions'), list = state.decisions || [], key = list.map(d => d.id).join();
   if (knownDec !== null && list.some(d => !knownDec.includes(d.id))) chime('ask');
@@ -278,9 +303,10 @@ function renderSettings() {
     <label>봇 토큰 ${s.telegramSet ? '(저장됨 · 바꾸려면 새로 입력)' : ''}</label><input name="telegramToken" type="password" autocomplete="off" placeholder="${s.telegramSet ? '••••••••' : '123456:ABC...'}">
     ${tgLine}
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="telegramVerbose" ${s.telegramVerbose ? 'checked' : ''}>중간보고도 전부 텔레그램으로 받기 (기본: 완료·질문·중단만)</label>
-    <div class="sgrp">🌐 인터넷 어디서나 접속</div>
-    <label class="chk"><input type="checkbox" name="internet" ${s.internet ? 'checked' : ''}>같은 와이파이가 아니어도, 인터넷만 되면 노트북·휴대폰에서 접속</label>
-    ${s.internet ? (n => n.status === 'on' ? `<div class="okline">✅ 켜짐 — 다른 기기에 아래 <b>사무실 코드</b>를 한 번만 적으면 됩니다.</div><div class="codebox"><b id="offCode">${esc(n.code)}</b><button type="button" class="mini" data-copy="${esc(n.code)}">코드 복사</button></div><div class="mute" style="font-size:12px">브라우저로 열 때 주소: <a href="${esc(n.url)}" target="_blank">${esc(n.url)}</a> <button type="button" class="mini" data-copy="${esc(n.url)}">복사</button><br>이 주소는 PC를 켤 때마다 바뀌지만 코드는 그대로입니다. 접속할 때 비밀번호를 묻습니다.</div>${n.error ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : ''}` : n.status === 'error' ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : `<div class="okline">⏳ 연결하는 중… (처음에는 터널 프로그램을 내려받느라 1분쯤 걸려요) ${esc(n.error || '')}</div>`)(state.internet || {}) : `<div class="mute" style="font-size:12px">켜면 이 PC의 사무실이 인터넷 주소로 열립니다(비밀번호로 보호). 공유기 설정이나 별도 가입은 필요 없습니다.</div>`}
+    <div class="sgrp">🌐 아이디로 기기 연동</div>
+    <label>사무실 아이디 (다른 PC·휴대폰에 같은 아이디를 넣으면 연동됩니다)</label><input name="officeId" placeholder="예: myoffice2026 (6자 이상)" value="${esc(s.officeId || '')}" autocomplete="off" spellcheck="false">
+    ${(n => n.idError ? `<div class="okline bad">⚠️ ${esc(n.idError)}</div>` : !s.officeId ? `<div class="mute" style="font-size:12px">아이디를 정하면 인터넷만 되는 곳 어디서나 접속할 수 있어요. 새 기기는 이 PC 화면에서 한 번 "허용"을 눌러야 들어옵니다.</div>` : n.status === 'on' ? `<div class="okline">✅ 연동 켜짐 — 다른 기기에서 아이디 <b>${esc(s.officeId)}</b> 를 입력하세요.</div>${n.error ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : ''}` : n.status === 'error' ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : `<div class="okline">⏳ 연결하는 중… (처음에는 1분쯤 걸려요) ${esc(n.error || '')}</div>`)(state.internet || {})}
+    ${(full.devices || []).filter(d => d.approved).length ? `<div class="devlist">${full.devices.filter(d => d.approved).map(d => `<div>📱 ${esc(d.name)} · ${esc(d.id.slice(0, 4))} <span class="mute">${d.seen ? '최근 접속 ' + new Date(d.seen).toLocaleDateString('ko-KR') : ''}</span><button type="button" class="mini" data-undev="${d.id}">연결 끊기</button></div>`).join('')}</div>` : ''}
     <div class="sgrp">⬆️ 자동 업데이트 <span class="mute">현재 버전 ${esc(state.version || '')}</span></div>
     <label>업데이트를 받아올 GitHub 저장소 (아이디/저장소이름)</label><input name="updateRepo" placeholder="예: 내아이디/ai-office" value="${esc(s.updateRepo || '')}" autocomplete="off">
     ${s.updateRepo ? (u2 => u2.status === 'error' ? `<div class="okline bad">⚠️ ${esc(u2.error)}</div>` : u2.pending || u2.status === 'downloaded' ? `<div class="okline">⬆️ 새 버전 ${esc(u2.latest)} 받음 — 업무가 끝나면 자동으로 다시 시작해 적용해요.</div>` : u2.status === 'latest' ? `<div class="okline">✅ 최신 버전이에요 (${hm(u2.at)} 확인)</div>` : '')(state.update || {}) : '<div class="mute">저장소를 적으면 새 버전을 자동으로 받아 적용합니다.</div>'}
@@ -295,7 +321,7 @@ function renderSettings() {
 $('#settings').onsubmit = async e => {
   e.preventDefault(); const f = e.target; store.set('sound', f.sound.checked ? '1' : '0');
   await api('PATCH', '/api/settings', { dailyBudget: +f.dailyBudget.value, resetTime: f.resetTime.value, engine: f.engine.value, permissionMode: f.permissionMode.value, notifyUrl: f.notifyUrl.value,
-    usageMode: f.usageMode.value, realCap: +f.realCap.value, weekCap: +f.weekCap.value, autoReview: f.autoReview.checked, gitMode: f.gitMode.value, telegramVerbose: f.telegramVerbose.checked, telegramToken: f.telegramToken.value, updateRepo: f.updateRepo.value, autoUpdate: f.autoUpdate.checked, internet: f.internet.checked });
+    usageMode: f.usageMode.value, realCap: +f.realCap.value, weekCap: +f.weekCap.value, autoReview: f.autoReview.checked, gitMode: f.gitMode.value, telegramVerbose: f.telegramVerbose.checked, telegramToken: f.telegramToken.value, updateRepo: f.updateRepo.value, autoUpdate: f.autoUpdate.checked, officeId: f.officeId.value });
   document.activeElement.blur(); settingsDrawn = false; toast('설정을 저장했어요'); if (f.sound.checked) chime('done');
 };
 $('#settings').onclick = async e => {
@@ -303,6 +329,7 @@ $('#settings').onclick = async e => {
   if (e.target.id === 'tgClear' && confirm('텔레그램 연결을 해제할까요?')) { await api('PATCH', '/api/settings', { telegramClear: true }); settingsDrawn = false; toast('해제했어요'); }
   if (e.target.id === 'reTeam') openOnboard();
   if (e.target.id === 'updNow') { toast('확인 중…'); const r = await api('POST', '/api/update'); settingsDrawn = false; toast(r.status === 'latest' ? '이미 최신 버전이에요 (' + r.version + ')' : r.status === 'downloaded' ? '새 버전 ' + r.latest + ' 을 받았어요. 곧 다시 시작합니다.' : r.status === 'off' ? '먼저 업데이트 저장소를 입력하고 저장하세요.' : '확인 실패: ' + (r.error || '')); }
+  if (e.target.dataset && e.target.dataset.undev) { if (confirm('이 기기의 연결을 끊을까요?')) { await api('DELETE', '/api/devices/' + e.target.dataset.undev); settingsDrawn = false; } return; }
   if (e.target.dataset && e.target.dataset.copy) { try { navigator.clipboard.writeText(e.target.dataset.copy); toast('복사했어요'); } catch { toast(e.target.dataset.copy); } return; }
   if (e.target.id === 'logout') { token = ''; store.set('token', ''); showLogin(); }
 };
