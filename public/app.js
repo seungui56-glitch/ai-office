@@ -309,7 +309,7 @@ function renderSettings() {
     <input type="hidden" name="dailyBudget" value="${s.dailyBudget}">
     <label>하루가 바뀌는 시각 (할 일 넘기기 · 일일 요약)</label><input name="resetTime" type="time" value="${esc(s.resetTime.padStart(5, '0'))}">
     <div class="sgrp">🧑‍💻 일하는 방식</div>
-    <label>작업 엔진</label><select name="engine"><option value="claude">Claude Code (실제 작업)</option><option value="demo">데모 (가짜 작업으로 화면만 시험)</option></select>
+    <label>작업 엔진</label><select name="engine"><option value="claude">Claude Code (실제 작업)</option><option value="demo">연습용 (가짜 작업 — Claude Code가 없을 때)</option></select>
     <label>Claude 권한 모드</label><select name="permissionMode"><option value="acceptEdits">파일 수정 자동 허용 (권장)</option><option value="bypassPermissions">모든 권한 허용 (명령 실행 포함 · 주의)</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoReview" ${s.autoReview ? 'checked' : ''}>완료 전에 다른 직원이 검토 (직원 2명 이상일 때)</label>
     <label>작업 폴더가 git 저장소일 때</label><select name="gitMode"><option value="merge">별도 공간에서 작업 후 자동 병합 (권장)</option><option value="branch">별도 브랜치에만 남기기 (내가 직접 병합)</option><option value="off">폴더에서 바로 작업</option></select>

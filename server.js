@@ -51,12 +51,20 @@ const loginFails = new Map();
 // ───────────────────────── 상태 ─────────────────────────
 const STATE_FILE = path.join(DATA, 'state.json');
 const uid = () => crypto.randomBytes(4).toString('hex');
+// Claude Code 를 찾는다: PATH 에 없으면(앱을 아이콘으로 켜면 PATH 가 다를 수 있음) 흔한 설치 위치를 직접 본다. 못 찾으면 ''
+const findClaude = () => {
+  if (hasClaude()) return 'claude';
+  const H = require('os').homedir(), w = process.platform === 'win32', A = process.env.APPDATA || path.join(H, 'AppData', 'Roaming');
+  const c = w ? [path.join(H, '.local', 'bin', 'claude.exe'), path.join(A, 'npm', 'claude.cmd'), path.join(H, '.claude', 'local', 'claude.exe')] : [path.join(H, '.local', 'bin', 'claude'), path.join(H, '.claude', 'local', 'claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
+  const f = c.find(x => { try { return fs.existsSync(x); } catch { return false; } });
+  return f ? (w && /\s/.test(f) ? '"' + f + '"' : f) : '';
+};
 const hasClaude = () => { try { return spawnSync(process.platform === 'win32' ? 'where' : 'which', ['claude']).status === 0; } catch { return false; } };
 
 let S = {
   settings: {
     dailyBudget: 5000000, resetTime: '05:00',
-    engine: hasClaude() ? 'claude' : 'demo', permissionMode: 'acceptEdits', claudeCmd: 'claude', notifyUrl: '',
+    engine: process.env.DEMO ? (hasClaude() ? 'claude' : 'demo') : findClaude() ? 'claude' : 'demo', permissionMode: 'acceptEdits', claudeCmd: process.env.DEMO ? 'claude' : findClaude() || 'claude', notifyUrl: '',
     usageMode: 'real',   // estimate: 자체 추정(하루 단위) / real: Claude 실제 사용량(5시간 창) 연동
     realCap: 90, weekCap: 95, // real 모드에서 5시간·주간 사용률이 이 %에 닿으면 멈춤
     autoReview: true,         // 완료 전 다른 직원이 검토
@@ -110,6 +118,8 @@ function guessTheme(text) {
 }
 if (!Array.isArray(S.devices)) S.devices = [];
 // 사용량은 Claude 계정 연동이 기본 (예전 설정은 한 번만 바꿔 준다)
+// 처음 켤 때 Claude Code 를 못 찾아 데모로 잡힌 경우: 직접 고른 게 아니면, 찾는 대로 실제 엔진으로 바꾼다
+if (S.settings.engine === 'demo' && !S.settings.engineChosen && !process.env.DEMO) { const c = findClaude(); if (c) { S.settings.engine = 'claude'; S.settings.claudeCmd = c; } }
 if (!S.usageAuto) { S.usageAuto = true; if (S.settings.usageMode !== 'real') { S.settings.usageMode = 'real'; for (const a of S.agents || []) a.used = 0; S.realWin = 0; } }
 if (S.settings.officeCode && !S.settings.officeId) S.settings.officeId = S.settings.officeCode; delete S.settings.officeCode;
 if (process.env.OFFICE_ID_INIT && !S.settings.officeId && TUN.isId(process.env.OFFICE_ID_INIT)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_INIT); S.settings.internet = true; }
@@ -162,7 +172,7 @@ async function refreshReal() {
   clearTimeout(realTimer);
   if (S.settings.usageMode !== 'real') { if (real) { real = null; broadcast(); } return; }
   realTimer = setTimeout(refreshReal, running.size ? 120000 : 600000);
-  if (S.settings.engine === 'demo' && !process.env.CLAUDE_USAGE_URL) { real = { ok: false, error: '데모 엔진에서는 실제 사용량을 읽지 않아요 (추정 방식으로 동작)' }; return broadcast(); }
+  if (S.settings.engine === 'demo' && !process.env.CLAUDE_USAGE_URL) { real = { ok: false, error: '이 PC에서 Claude Code를 찾지 못해 연습용(가짜 작업)으로 켜져 있어요. Claude Code를 설치·로그인한 뒤 설정 → 작업 엔진을 "Claude Code"로 바꾸면 실제로 일하고 사용량도 연동돼요.' }; return broadcast(); }
   const r = await U.fetchUsage();
   if (r.ok) {
     const now = Date.now(), win = r.fiveHour.resetsAt || 0;
@@ -976,7 +986,7 @@ async function api(req, res, url) {
     const b = await readBody(req), s = S.settings, prevTok = s.telegramToken, prevMode = s.usageMode;
     if (b.dailyBudget != null) s.dailyBudget = Math.round(num(b.dailyBudget, 1000, 1e10, s.dailyBudget));
     if (b.resetTime != null && /^\d{1,2}:\d{2}$/.test(b.resetTime)) s.resetTime = b.resetTime;
-    if (['claude', 'demo'].includes(b.engine)) s.engine = b.engine;
+    if (['claude', 'demo'].includes(b.engine)) { if (b.engine !== s.engine) s.engineChosen = true; s.engine = b.engine; if (b.engine === 'claude' && (!s.claudeCmd || s.claudeCmd === 'claude')) s.claudeCmd = findClaude() || 'claude'; }
     if (['acceptEdits', 'bypassPermissions', 'default', 'plan'].includes(b.permissionMode)) s.permissionMode = b.permissionMode;
     if (b.notifyUrl != null) s.notifyUrl = /^https?:\/\//.test(b.notifyUrl) ? str(b.notifyUrl, 300) : '';
     if (['estimate', 'real'].includes(b.usageMode)) s.usageMode = b.usageMode;

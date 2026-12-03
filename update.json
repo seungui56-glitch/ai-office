@@ -1,14 +1,14 @@
 {
- "version": "3.6.1",
+ "version": "3.6.2",
  "files": [
   {
    "p": "server.js",
-   "h": "32bb87cf415808dfea1f89c882d4b6c79b93457c26a02193ba74ebeebdf534b1",
-   "n": 88427
+   "h": "6e3293eda92060cadcd76ab833c5dec91989d3d74d568c2ffb5fc51e4299101e",
+   "n": 89957
   },
   {
    "p": "package.json",
-   "h": "3b81cc7f93aba81f0da39bb0ad1f4c46e6b84920973bcc99dd161c03920c6791",
+   "h": "a94d403c5fbdaab8a3e61cb327014c9eb5f9864445da68724cdd778bbf88fda7",
    "n": 765
   },
   {
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "786b8e54645ed2e9b87c9edc683c9e96c625d2bc0465cba1072534443c2590e4",
-   "n": 53673
+   "h": "1ef2da830d6b5a659878a046271b5e8eae065b6c68bdb2ef2b3c0b079dec05cc",
+   "n": 53683
   },
   {
    "p": "public/fonts/Pretendard-LICENSE.txt",
