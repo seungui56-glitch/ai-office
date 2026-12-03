@@ -17,7 +17,8 @@ const ICON = path.join(ROOT, 'public', 'icon-192.png');
 let win = null, tray = null, quitting = false, serverOn = false;
 // 연결 방식: host = 이 PC가 본사(서버 실행), remote = 다른 PC의 사무실에 접속만 한다
 const MODE_FILE = path.join(DATA, 'mode.json');
-const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && /^https?:\/\//i.test(m.url))) return m; } catch {} return null; };
+const TUN = require(path.join(ROOT, 'lib', 'tunnel.js'));
+const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && (/^https?:\/\//i.test(m.url) || TUN.isCode(m.code)))) return m; } catch {} return null; };
 const writeMode = m => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(MODE_FILE, JSON.stringify(m)); };
 let mode = null;
 
@@ -41,6 +42,10 @@ async function boot() {
   // 예전 버전부터 쓰던 PC(이미 사무실 데이터가 있음)는 묻지 않고 본사로 둔다
   if (!mode && fs.existsSync(path.join(DATA, 'state.json'))) { mode = { mode: 'host' }; writeMode(mode); }
   ipcMain.handle('office-choose', (e, v) => { if (String(e.senderFrame && e.senderFrame.url || '').startsWith('file:')) return choose(v); }); // 선택 화면에서 온 요청만 받는다
+  // 접속한 사무실 화면이 알려 주는 것: 로그인 정보(주소가 바뀌어도 다시 묻지 않게), 연결 끊김(코드로 새 주소를 찾아 다시 접속)
+  const fromOffice = e => mode && mode.mode === 'remote' && mode.url && String(e.senderFrame && e.senderFrame.url || '').startsWith(mode.url);
+  ipcMain.on('office-token', (e, t) => { if (fromOffice(e) && /^[0-9a-f]{64}$/.test(String(t)) && mode.token !== t) { mode.token = t; writeMode(mode); } });
+  ipcMain.on('office-lost', e => { if (fromOffice(e) && mode.code) loadOffice(true); });
   buildMenus();
   if (!mode) return showChooser();
   if (mode.mode === 'host' && !(await startServer())) return;
@@ -57,13 +62,15 @@ async function startServer() {
   catch (e) { dialog.showErrorBox('AI 오피스', '서버를 시작하지 못했어요.\n' + e.message); app.quit(); return false; }
 }
 async function choose(v) {
-  if (v && v.mode === 'remote' && /^https?:\/\/[^\s]+$/i.test(String(v.url || ''))) {
+  if (v && v.mode === 'remote' && TUN.isCode(v.url)) v = { mode: 'remote', code: TUN.cleanCode(v.url), url: '' };
+  if (v && v.mode === 'remote' && (v.code || /^https?:\/\/[^\s]+$/i.test(String(v.url || '')))) {
+    const next = v.code ? { mode: 'remote', code: v.code, url: '' } : { mode: 'remote', url: String(v.url).replace(/\/+$/, '') };
     if (serverOn) { // 본사로 돌던 PC를 접속용으로 바꾸면 서버를 내려야 하므로 다시 시작한다
       const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['바꾸기', '취소'], defaultId: 1, message: '이 PC의 사무실을 멈추고 다른 PC에 접속할까요?', detail: '이 PC에서 일하던 AI 직원은 멈춥니다. 이 PC의 데이터는 지워지지 않습니다.' });
       if (r.response !== 0) return;
-      writeMode({ mode: 'remote', url: String(v.url).replace(/\/+$/, '') }); return restart();
+      writeMode(next); return restart();
     }
-    mode = { mode: 'remote', url: String(v.url).replace(/\/+$/, '') }; writeMode(mode);
+    mode = next; writeMode(mode);
   } else if (v && v.mode === 'host') {
     mode = { mode: 'host' }; writeMode(mode);
     if (!(await startServer())) return;
@@ -83,7 +90,7 @@ function buildMenus() {
     { label: host ? '완전히 종료 (작업 중단)' : '종료', click: () => { quitting = true; app.quit(); } },
   ];
   if (!tray) { tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.on('click', show); }
-  tray.setToolTip(host ? 'AI 오피스 — 실행 중' : mode ? 'AI 오피스 — ' + mode.url + ' 에 접속' : 'AI 오피스');
+  tray.setToolTip(host ? 'AI 오피스 — 실행 중' : mode ? 'AI 오피스 — ' + (mode.code ? '사무실 코드로' : mode.url + ' 에') + ' 접속' : 'AI 오피스');
   tray.setContextMenu(Menu.buildFromTemplate(items));
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: '메뉴', submenu: items.slice(1) }]));
 }
@@ -97,7 +104,12 @@ function ensureWin() {
     win.webContents.executeJavaScript(`try{if(localStorage.getItem('token')!==${JSON.stringify(token)}){localStorage.setItem('token',${JSON.stringify(token)});location.reload()}}catch(e){}`).catch(() => {});
   });
   // 접속에 실패하면 주소를 다시 적을 수 있게 선택 화면으로 돌아간다
-  win.webContents.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && mode && mode.mode === 'remote' && url.startsWith(mode.url)) showChooser('접속하지 못했어요. 본사 PC가 켜져 있는지, 주소가 맞는지 확인하세요. (' + desc + ')'); });
+  win.webContents.on('did-fail-load', (e, code, desc, url, isMain) => {
+    if (!isMain || !mode || mode.mode !== 'remote' || !mode.url || !url.startsWith(mode.url) || code === -3) return;
+    if (mode.code && !retried) { retried = true; return loadOffice(true); } // 주소가 바뀌었을 수 있으니 코드로 한 번 더 찾아본다
+    showChooser('접속하지 못했어요. 본사 PC가 켜져 있는지, ' + (mode.code ? '코드가' : '주소가') + ' 맞는지 확인하세요. (' + desc + ')');
+  });
+  win.webContents.on('did-finish-load', () => { if (mode && mode.url && win.webContents.getURL().startsWith(mode.url)) retried = false; });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   let told = false;
   win.on('close', e => {
@@ -110,10 +122,23 @@ function ensureWin() {
 }
 function showChooser(err) {
   ensureWin();
-  win.loadFile(path.join(__dirname, 'connect.html'), { query: { err: typeof err === 'string' ? err : '', url: mode && mode.url || '' } });
+  win.loadFile(path.join(__dirname, 'connect.html'), { query: { err: typeof err === 'string' ? err : '', url: mode && (mode.code || mode.url) || '' } });
 }
-function loadOffice() { ensureWin(); win.loadURL(mode.mode === 'remote' ? mode.url + '/' : `http://localhost:${PORT}/`); }
-function show() { if (win) { win.show(); win.focus(); return; } if (!mode) return showChooser(); loadOffice(); }
+let retried = false, resolving = false;
+async function loadOffice(again) {
+  ensureWin();
+  if (mode.mode !== 'remote') return win.loadURL(`http://localhost:${PORT}/`);
+  if (mode.code && (again || !mode.url)) { // 사무실 코드로 지금 주소를 찾는다 (본사 PC를 켤 때마다 주소가 바뀜)
+    if (resolving) return; resolving = true;
+    let url = '', err = '';
+    try { url = await TUN.resolve(mode.code); } catch (e) { err = e.message; } finally { resolving = false; }
+    if (!url) return showChooser(err ? '코드 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 코드의 사무실을 찾지 못했어요. 본사 PC가 켜져 있고 "인터넷 어디서나 접속"이 켜져 있는지 확인하세요.');
+    if (again && url === mode.url && !retried && win.webContents.getURL().startsWith(url)) return; // 주소는 그대로 — 잠깐 끊긴 것이니 화면이 알아서 다시 잇는다
+    mode.url = url; writeMode(mode);
+  }
+  win.loadURL(mode.url + '/' + (mode.token ? '#t=' + mode.token : ''));
+}
+function show() { if (win) { win.show(); win.focus(); return; } if (!mode) return showChooser(); loadOffice(!!mode.code); }
 
 async function phoneInfo() {
   const list = addresses();

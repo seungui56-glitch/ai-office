@@ -19,16 +19,16 @@ small{color:#9a8590}
 <p>AI 직원들이 이 PC에서 일합니다. 처음 쓰는 PC, 계속 켜 둘 PC에서 고르세요.</p>
 <button id="host">이 PC에서 사무실 열기</button></div>
 <div class="card"><h2>② 다른 PC의 사무실에 접속</h2>
-<p>본사 PC에서 <b>메뉴 → 다른 기기 접속 정보</b>에 나오는 주소를 적으세요. 회사·직원·업무가 실시간으로 똑같이 보입니다.</p>
-<input id="url" placeholder="예: http://192.168.0.10:8787" spellcheck="false">
-<button id="join">이 주소로 접속</button><br>
-<small>같은 와이파이면 192.168… 주소, 밖에서는 Tailscale의 100.… 주소를 씁니다.</small></div>
+<p>본사 PC의 <b>설정 → 인터넷 어디서나 접속</b>에 나오는 <b>사무실 코드</b>를 적으세요. 인터넷만 되면 어디서든 회사·직원·업무가 실시간으로 똑같이 보입니다.</p>
+<input id="url" placeholder="예: abcd-efgh-jkmn  (또는 http://192.168.0.10:8787)" spellcheck="false">
+<button id="join">접속</button><br>
+<small>같은 와이파이에서는 코드 대신 192.168… 주소를 적어도 됩니다.</small></div>
 </main><script>
 const q = new URLSearchParams(location.search);
 if (q.get('err')) document.getElementById('err').textContent = q.get('err');
 if (q.get('url')) document.getElementById('url').value = q.get('url');
 document.getElementById('host').onclick = () => officeShell.choose({ mode: 'host' });
-const join = () => { let u = document.getElementById('url').value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/:\d+/.test(u.replace(/^https?:\/\//i, '')) && /^http:/i.test(u)) u = u.replace(/\/+$/, '') + ':8787'; officeShell.choose({ mode: 'remote', url: u }); };
+const join = () => { let u = document.getElementById('url').value.trim(); if (!u) return; if (/^[a-z2-9]{4}[- ]?[a-z2-9]{4}[- ]?[a-z2-9]{4}$/i.test(u)) return officeShell.choose({ mode: 'remote', url: u }); if (!/^https?:\/\//i.test(u)) u = 'http://' + u; if (!/:\d+/.test(u.replace(/^https?:\/\//i, '')) && /^http:/i.test(u)) u = u.replace(/\/+$/, '') + ':8787'; officeShell.choose({ mode: 'remote', url: u }); };
 document.getElementById('join').onclick = join;
 document.getElementById('url').onkeydown = e => { if (e.key === 'Enter') join(); };
 </script></main></body></html>

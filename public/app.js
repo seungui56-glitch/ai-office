@@ -4,6 +4,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(Math.round(n || 0));
 const hm = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+// 데스크톱·휴대폰 앱이 주소가 바뀐 사무실에 다시 접속할 때 로그인 정보를 주소 끝(#t=)에 붙여 넘겨준다
+{ const h = /^#t=([0-9a-f]{64})$/.exec(location.hash); if (h) { store.set('token', h[1]); try { history.replaceState(null, '', location.pathname); } catch {} } }
+const shell = (k, v) => { try { if (window.officeShell && officeShell[k]) officeShell[k](v || ''); else if (window.AndroidOffice && AndroidOffice[k]) AndroidOffice[k](v || ''); } catch {} };
 let token = store.get('token') || '', state = null, es = null, lastFeedId = null, settingsDrawn = false, showOld = false, knownDec = null;
 const pctMode = () => state.usage && state.usage.unit === 'pct';
 const fmtU = n => pctMode() ? (Math.round((n || 0) * 10) / 10) + '%' : fmt(n);
@@ -70,22 +73,36 @@ $('#loginForm').onsubmit = async e => {
   try { const j = await api('POST', '/api/login', { password: $('#pw').value }); token = j.token; store.set('token', token); start(); }
   catch (err) { $('#loginErr').textContent = err.message; }
 };
-let lastSeen = 0, watch = null;
+let lastSeen = 0, watch = null, polling = false, gotSse = false, lostTold = 0;
+const apply = d => { lastSeen = Date.now(); $('#conn').classList.add('on'); full = d; scope(); render(); };
 function connect() {
   if (es) es.close();
-  lastSeen = Date.now();
+  lastSeen = Date.now(); gotSse = false;
   es = new EventSource('/api/events?t=' + encodeURIComponent(token));
-  es.onmessage = ev => { lastSeen = Date.now(); $('#conn').classList.add('on'); full = JSON.parse(ev.data); scope(); render(); };
+  es.onmessage = ev => { gotSse = true; apply(JSON.parse(ev.data)); };
   es.addEventListener('ping', () => { lastSeen = Date.now(); });
   es.onerror = () => { $('#conn').classList.remove('on'); fetch('/api/state', { headers: { 'x-token': token } }).then(r => { if (r.status === 401) showLogin(); }).catch(() => {}); };
+  // 인터넷 터널처럼 실시간 연결이 막히는 통로에서는 몇 초 기다려 보고 대기형 조회로 바꾼다
+  setTimeout(() => { if (!gotSse && !polling && !$('#app').hidden) pollLoop(); }, 5000);
+}
+async function pollLoop() {
+  polling = true; if (es) es.close(); let rev = 0, fails = 0;
+  while (polling && !$('#app').hidden) {
+    try {
+      const r = await fetch('/api/poll?rev=' + rev, { headers: { 'x-token': token }, signal: AbortSignal.timeout(40000) });
+      if (r.status === 401) { polling = false; return showLogin(); }
+      const j = await r.json(); fails = 0; if (j.rev !== rev) { rev = j.rev; apply(j.state); } else lastSeen = Date.now();
+    } catch { $('#conn').classList.remove('on'); if (++fails >= 3 && Date.now() - lostTold > 30000) { lostTold = Date.now(); shell('lost'); } await new Promise(r => setTimeout(r, 3000)); }
+  }
+  polling = false;
 }
 function start() {
-  $('#login').hidden = true; $('#app').hidden = false;
-  connect();
+  $('#login').hidden = true; $('#app').hidden = false; shell('token', token);
+  polling = false; connect();
   // 휴대폰이 화면을 껐다 켜거나 와이파이가 바뀌면 실시간 연결이 조용히 끊길 수 있어, 끊긴 걸 알아채고 다시 잇는다
   if (!watch) {
-    watch = setInterval(() => { if (!$('#app').hidden && Date.now() - lastSeen > 60000) connect(); }, 10000);
-    const wake = () => { if (!$('#app').hidden && !document.hidden && (es.readyState !== 1 || Date.now() - lastSeen > 30000)) connect(); };
+    watch = setInterval(() => { if ($('#app').hidden || polling) return; const gap = Date.now() - lastSeen; if (gap > 60000) connect(); if (gap > 45000 && Date.now() - lostTold > 30000) { lostTold = Date.now(); shell('lost'); } }, 10000);
+    const wake = () => { if (!$('#app').hidden && !polling && !document.hidden && (es.readyState !== 1 || Date.now() - lastSeen > 30000)) connect(); };
     document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('focus', wake);
   }
 }
@@ -261,6 +278,9 @@ function renderSettings() {
     <label>봇 토큰 ${s.telegramSet ? '(저장됨 · 바꾸려면 새로 입력)' : ''}</label><input name="telegramToken" type="password" autocomplete="off" placeholder="${s.telegramSet ? '••••••••' : '123456:ABC...'}">
     ${tgLine}
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="telegramVerbose" ${s.telegramVerbose ? 'checked' : ''}>중간보고도 전부 텔레그램으로 받기 (기본: 완료·질문·중단만)</label>
+    <div class="sgrp">🌐 인터넷 어디서나 접속</div>
+    <label class="chk"><input type="checkbox" name="internet" ${s.internet ? 'checked' : ''}>같은 와이파이가 아니어도, 인터넷만 되면 노트북·휴대폰에서 접속</label>
+    ${s.internet ? (n => n.status === 'on' ? `<div class="okline">✅ 켜짐 — 다른 기기에 아래 <b>사무실 코드</b>를 한 번만 적으면 됩니다.</div><div class="codebox"><b id="offCode">${esc(n.code)}</b><button type="button" class="mini" data-copy="${esc(n.code)}">코드 복사</button></div><div class="mute" style="font-size:12px">브라우저로 열 때 주소: <a href="${esc(n.url)}" target="_blank">${esc(n.url)}</a> <button type="button" class="mini" data-copy="${esc(n.url)}">복사</button><br>이 주소는 PC를 켤 때마다 바뀌지만 코드는 그대로입니다. 접속할 때 비밀번호를 묻습니다.</div>${n.error ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : ''}` : n.status === 'error' ? `<div class="okline bad">⚠️ ${esc(n.error)}</div>` : `<div class="okline">⏳ 연결하는 중… (처음에는 터널 프로그램을 내려받느라 1분쯤 걸려요) ${esc(n.error || '')}</div>`)(state.internet || {}) : `<div class="mute" style="font-size:12px">켜면 이 PC의 사무실이 인터넷 주소로 열립니다(비밀번호로 보호). 공유기 설정이나 별도 가입은 필요 없습니다.</div>`}
     <div class="sgrp">⬆️ 자동 업데이트 <span class="mute">현재 버전 ${esc(state.version || '')}</span></div>
     <label>업데이트를 받아올 GitHub 저장소 (아이디/저장소이름)</label><input name="updateRepo" placeholder="예: 내아이디/ai-office" value="${esc(s.updateRepo || '')}" autocomplete="off">
     ${s.updateRepo ? (u2 => u2.status === 'error' ? `<div class="okline bad">⚠️ ${esc(u2.error)}</div>` : u2.pending || u2.status === 'downloaded' ? `<div class="okline">⬆️ 새 버전 ${esc(u2.latest)} 받음 — 업무가 끝나면 자동으로 다시 시작해 적용해요.</div>` : u2.status === 'latest' ? `<div class="okline">✅ 최신 버전이에요 (${hm(u2.at)} 확인)</div>` : '')(state.update || {}) : '<div class="mute">저장소를 적으면 새 버전을 자동으로 받아 적용합니다.</div>'}
@@ -275,7 +295,7 @@ function renderSettings() {
 $('#settings').onsubmit = async e => {
   e.preventDefault(); const f = e.target; store.set('sound', f.sound.checked ? '1' : '0');
   await api('PATCH', '/api/settings', { dailyBudget: +f.dailyBudget.value, resetTime: f.resetTime.value, engine: f.engine.value, permissionMode: f.permissionMode.value, notifyUrl: f.notifyUrl.value,
-    usageMode: f.usageMode.value, realCap: +f.realCap.value, weekCap: +f.weekCap.value, autoReview: f.autoReview.checked, gitMode: f.gitMode.value, telegramVerbose: f.telegramVerbose.checked, telegramToken: f.telegramToken.value, updateRepo: f.updateRepo.value, autoUpdate: f.autoUpdate.checked });
+    usageMode: f.usageMode.value, realCap: +f.realCap.value, weekCap: +f.weekCap.value, autoReview: f.autoReview.checked, gitMode: f.gitMode.value, telegramVerbose: f.telegramVerbose.checked, telegramToken: f.telegramToken.value, updateRepo: f.updateRepo.value, autoUpdate: f.autoUpdate.checked, internet: f.internet.checked });
   document.activeElement.blur(); settingsDrawn = false; toast('설정을 저장했어요'); if (f.sound.checked) chime('done');
 };
 $('#settings').onclick = async e => {
@@ -283,6 +303,7 @@ $('#settings').onclick = async e => {
   if (e.target.id === 'tgClear' && confirm('텔레그램 연결을 해제할까요?')) { await api('PATCH', '/api/settings', { telegramClear: true }); settingsDrawn = false; toast('해제했어요'); }
   if (e.target.id === 'reTeam') openOnboard();
   if (e.target.id === 'updNow') { toast('확인 중…'); const r = await api('POST', '/api/update'); settingsDrawn = false; toast(r.status === 'latest' ? '이미 최신 버전이에요 (' + r.version + ')' : r.status === 'downloaded' ? '새 버전 ' + r.latest + ' 을 받았어요. 곧 다시 시작합니다.' : r.status === 'off' ? '먼저 업데이트 저장소를 입력하고 저장하세요.' : '확인 실패: ' + (r.error || '')); }
+  if (e.target.dataset && e.target.dataset.copy) { try { navigator.clipboard.writeText(e.target.dataset.copy); toast('복사했어요'); } catch { toast(e.target.dataset.copy); } return; }
   if (e.target.id === 'logout') { token = ''; store.set('token', ''); showLogin(); }
 };
 

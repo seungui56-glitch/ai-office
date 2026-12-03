@@ -22,6 +22,7 @@ const U = require('./lib/usage');
 const TG = require('./lib/telegram');
 const K = require('./lib/skills');
 const UPD = require('./lib/updater');
+const TUN = require('./lib/tunnel');
 const VERSION = require('./package.json').version;
 
 const ROOT = __dirname;
@@ -61,6 +62,7 @@ let S = {
     autoReview: true,         // 완료 전 다른 직원이 검토
     gitMode: 'merge',         // merge: 격리 작업 후 자동 병합 / branch: 브랜치만 남김 / off: 폴더에서 직접 작업
     telegramToken: '', telegramChatId: '', telegramVerbose: false,
+    internet: false, officeCode: '', // 인터넷 어디서나 접속(터널)과 사무실 코드
     updateRepo: '', updateBranch: 'main', autoUpdate: true, // 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
   },
   agents: [
@@ -792,19 +794,26 @@ function view() {
     }),
     tasks: S.tasks.map(t => { const { reports, desc, ...rest } = t; const last = reports && reports[reports.length - 1]; return { ...rest, desc: (desc || '').slice(0, 300), reportCount: reports ? reports.length : 0, lastReport: last ? { ...last, text: last.text.slice(0, 200) } : null }; }),
     feed: S.feed.slice(-80).map(f => ({ ...f, text: f.text.slice(0, 500) })),
-    decisions: S.decisions, onboarded: !!S.onboarded,
+    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), code: S.settings.officeCode || '' },
     companies: S.companies.map(c => { const tm = team(c.id); return { ...c, pct: Math.round(compShare(c) * 1000) / 10, used: tm.reduce((s, a) => s + usedOf(a), 0), budget: tm.reduce((s, a) => s + budgetOf(a), 0), agents: tm.length,
       open: S.tasks.filter(t => t.companyId === c.id && t.status !== 'done').length, working: tm.filter(a => running.has(a.id)).length, asks: S.decisions.filter(d => d.companyId === c.id).length }; }), version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
   };
 }
 const clients = new Set();
+// 실시간 연결(SSE)이 막히는 통로(터널·프록시)를 위한 대기형 조회: 바뀐 게 생길 때까지 최대 25초 기다렸다 답한다
+let rev = 1; const pollers = new Set();
 let bTimer = null;
 function broadcast() {
   if (bTimer) return;
-  bTimer = setTimeout(() => { bTimer = null; if (!clients.size) return; const msg = `data: ${JSON.stringify(view())}\n\n`; for (const c of clients) c.write(msg); }, 250);
+  bTimer = setTimeout(() => { bTimer = null; rev++; for (const w of pollers) w(); pollers.clear(); if (!clients.size) return; const msg = `data: ${JSON.stringify(view())}\n\n`; for (const c of clients) c.write(msg); }, 250);
 }
 setInterval(() => { for (const c of clients) c.write('event: ping\ndata: 1\n\n'); }, 25000);
 
+function startTunnel() {
+  if (!S.settings.internet) { TUN.stop(); broadcast(); return; }
+  if (!TUN.isCode(S.settings.officeCode)) { S.settings.officeCode = TUN.newCode(); save(); }
+  TUN.start({ port: PORT, dataDir: DATA, code: S.settings.officeCode, onChange: broadcast });
+}
 // ───────────────────────── HTTP ─────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
@@ -832,6 +841,12 @@ async function api(req, res, url) {
     clients.add(res); req.on('close', () => clients.delete(res)); return;
   }
   if (p === '/api/state') return json(res, 200, view());
+  if (p === '/api/poll') {
+    const send = () => json(res, 200, { rev, state: view() });
+    if (+url.searchParams.get('rev') !== rev) return send();
+    let done = false; const w = () => { if (done) return; done = true; clearTimeout(tm); pollers.delete(w); send(); };
+    const tm = setTimeout(w, 25000); pollers.add(w); req.on('close', () => { done = true; clearTimeout(tm); pollers.delete(w); }); return;
+  }
 
   let mm;
   if (p === '/api/tasks' && m === 'POST') { const t = createTask(await readBody(req)); return json(res, 200, { ok: true, id: t.id }); }
@@ -923,6 +938,8 @@ async function api(req, res, url) {
     if (['merge', 'branch', 'off'].includes(b.gitMode)) s.gitMode = b.gitMode;
     if (b.telegramVerbose != null) s.telegramVerbose = !!b.telegramVerbose;
     if (b.autoUpdate != null) s.autoUpdate = !!b.autoUpdate;
+    if (b.internet != null && !!b.internet !== !!s.internet) { s.internet = !!b.internet; setTimeout(startTunnel, 100); }
+    if (b.newOfficeCode && s.internet) { s.officeCode = TUN.newCode(); setTimeout(startTunnel, 100); }
     if (b.updateRepo != null) { const r = str(b.updateRepo, 150).trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''); if (!r || UPD.validRepo(r)) { if (r !== s.updateRepo) setTimeout(checkUpdate, 500); s.updateRepo = r; } }
     if (b.updateBranch != null && /^[\w.\/-]{1,60}$/.test(b.updateBranch)) s.updateBranch = b.updateBranch;
     if (typeof b.telegramToken === 'string' && b.telegramToken.trim()) { s.telegramToken = /^\d+:[\w-]{20,}$/.test(b.telegramToken.trim()) ? b.telegramToken.trim() : s.telegramToken; }
@@ -960,11 +977,11 @@ server.listen(PORT, HOST, () => {
   console.log(`   비밀번호:   ${process.env.OFFICE_PASSWORD ? '(환경변수 OFFICE_PASSWORD)' : PASSWORD + '  (data/password.txt)'}\n`);
   try { fs.rmSync(path.join(DATA, 'app.booting'), { force: true }); } catch {} // 새 버전이 무사히 시작됨
   console.log(`   버전:       ${VERSION}${process.env.AI_OFFICE_OVERLAY ? ' (자동 업데이트로 받은 버전)' : ''}`);
-  startTelegram(); refreshReal(); tick(); setTimeout(() => { if (S.settings.autoUpdate) checkUpdate(); }, 8000);
+  startTelegram(); startTunnel(); refreshReal(); tick(); setTimeout(() => { if (S.settings.autoUpdate) checkUpdate(); }, 8000);
 });
 function shutdown() {
   for (const rec of new Set(running.values())) { rec.deleted = true; rec.kill(); if (rec.task.status === 'running') { rec.task.status = 'todo'; rec.task.note = '서버 종료 — 다음 실행 때 이어서 진행'; } rec.task.reviewing = null; }
-  saveSync(); if (awakeProc) try { awakeProc.kill(); } catch {}
+  saveSync(); TUN.stop(); if (awakeProc) try { awakeProc.kill(); } catch {}
   process.exit(0);
 }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

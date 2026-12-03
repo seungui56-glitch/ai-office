@@ -1,14 +1,14 @@
 {
- "version": "2.5.0",
+ "version": "2.6.0",
  "files": [
   {
    "p": "server.js",
-   "h": "5b18166bc18354c125eaa407ae6ba0e491e6f9f46f6d82cb557b4690e6ac91cc",
-   "n": 82036
+   "h": "cabe16eada350aec2916a77a06a2a79d8c335c3cf56aed551a7c84fc43152382",
+   "n": 83431
   },
   {
    "p": "package.json",
-   "h": "7c0c36bc96139c983f7e896909c78d9c9db456a66ce6ec13808918aff95d0975",
+   "h": "138881e652263fcddaab9b7be8d8ff450c9a3f17811c8a2b0642a25ec50358ac",
    "n": 765
   },
   {
@@ -18,8 +18,8 @@
   },
   {
    "p": "README.md",
-   "h": "c0f913c9228beb0c8bd93902af14dfe0f7f61ad0ef84e83dd7e1cfc9107747ff",
-   "n": 11263
+   "h": "beff5525c2fbe0506f5c12221899e0e61c66eb599a486a4b2efce3609bbfea0c",
+   "n": 11932
   },
   {
    "p": "lib/catalog.json",
@@ -37,6 +37,11 @@
    "n": 3084
   },
   {
+   "p": "lib/tunnel.js",
+   "h": "c6bf52b100474ab4583f561e3e662270e8d822f870a7aa74ba925526f8ad5220",
+   "n": 5848
+  },
+  {
    "p": "lib/updater.js",
    "h": "d7a4125b8ea93f4cc39526bda9bc819367fb1bec4d3502d41a641333c4ca971b",
    "n": 3610
@@ -48,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "151c9a91d11284c0200e6a35d6d1a929c371ef9d104752d223e08cbc76f06590",
-   "n": 44811
+   "h": "a3c6e185d5ce0add944a413172f03c565c6b6689716bfd04f7e3fa3242cfe2c5",
+   "n": 48141
   },
   {
    "p": "public/fonts/Galmuri11-Bold.woff2",
@@ -88,8 +93,8 @@
   },
   {
    "p": "public/style.css",
-   "h": "e6ef18870f924be90d5e31efc92bb87beba78b2a8f5481cae2f6fab8ec4400dd",
-   "n": 14842
+   "h": "4db9763ea90ce12c222f169ab5aaf3437b9c154a618cd931ffe46622c3044066",
+   "n": 15083
   },
   {
    "p": "public/sw.js",
