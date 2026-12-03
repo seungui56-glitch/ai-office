@@ -75,7 +75,6 @@ try {
 S.decisions = S.decisions || [];
 // 회사(분야별 팀) — 예전 데이터는 회사 하나로 옮긴다
 if (!Array.isArray(S.companies) || !S.companies.length) S.companies = [{ id: uid(), name: '회사1', project: S.project || '', share: 100 }];
-for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);
 for (const x of [...S.agents, ...S.tasks]) if (!S.companies.some(c => c.id === x.companyId)) x.companyId = S.companies[0].id;
 for (const a of S.agents) if (a.skillState === 'loading') a.skillState = (a.skills || []).length ? 'ok' : 'none';
 for (const t of S.tasks) { // 서버가 꺼졌다 켜진 경우: 하던 일은 이어서 하도록
@@ -107,6 +106,7 @@ function guessTheme(text) {
   const m = [[/게임/, 'game'], [/영화|드라마|촬영|시나리오|영상 ?제작/, 'film'], [/유튜브|방송|sns|콘텐츠|웹툰|만화|음악|팟캐스트/i, 'studio'], [/마케팅|홍보|광고|브랜드/, 'market'], [/쇼핑|판매|스토어|창업|카페|가게/, 'shop'], [/데이터|통계|ai|인공지능/i, 'data'], [/리서치|조사|연구|논문|보고서|투자|법률/, 'research'], [/글|책|출판|소설|번역|작가/, 'writing'], [/앱|웹|개발|코딩|프로그램|사이트|서버/, 'tech']].find(([re]) => re.test(t));
   return m ? m[1] : 'cozy';
 }
+for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);
 const compOf = id => S.companies.find(c => c.id === id) || S.companies[0];
 const compShare = c => Math.max(0, +c.share || 0) / (S.companies.reduce((s, x) => s + Math.max(0, +x.share || 0), 0) || 1); // 전체 사용량 중 이 회사 몫
 const team = cid => S.agents.filter(a => a.companyId === cid);
