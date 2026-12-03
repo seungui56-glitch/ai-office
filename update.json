@@ -1,5 +1,5 @@
 {
- "version": "3.0.0",
+ "version": "3.1.0",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "5740d33cb788001475558c15a2d4bf440e969d94556d8f77460eafe59d5cea04",
+   "h": "682761f99fed7406fbb164e4416787c7abd6711349abb8008b76b7921aa97397",
    "n": 765
   },
   {
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "2af00377dccf070b8d9764e46dfee677fda166f7170d21947c1b9379e6ee8269",
-   "n": 53642
+   "h": "d5a07416aeda6a05c606f4ea03af6f4d5db96aa3475aff6b9274fd01c30cf4b5",
+   "n": 53648
   },
   {
    "p": "public/fonts/Pretendard-LICENSE.txt",
@@ -88,8 +88,8 @@
   },
   {
    "p": "public/office.js",
-   "h": "6ac10729c2e0d8b6dcacee32f5af298a3cc804adb66806cef446d7c4310a1bb0",
-   "n": 40764
+   "h": "4032de1c177fa58388655126a2d4bfedd0404fe4d070b41486709d81e0ac1b08",
+   "n": 45818
   },
   {
    "p": "public/style.css",

@@ -13,69 +13,84 @@
     return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
   };
 
-  // 16 x 22 고양이 캐릭터 (머리 크고 눈 큰 2등신, 뾰족 귀와 꼬리)
-  const BASE = [
-    '..o..........o..',
-    '.oho........oho.',
-    '.ohio......oiho.',
-    '.ohhiooooooihho.',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhhhhhhhhhho',
-    'ohhhhhHHHHhhhhho',
-    'ohhhhHHHHHHhhhho',
-    '.ohhhHHHHHHhhho.',
-    '..oohhhhhhhhoo..',
-    '...occcccccco...',
-    '..ohccccccccho..',
-    '..ohccCCCCccho..',
-    '...occcccccco.o.',
-    '...ohhhhhhhhooho',
-    '...ohho..ohhhhho',
-    '...ohho..ohhooo.',
-    '....oo....oo....',
-  ];
-  const put = (rows, y, x, s) => { rows[y] = rows[y].slice(0, x) + s + rows[y].slice(x + s.length); };
-  function buildRows(style, frame) {
-    const r = [...BASE];
-    // 무늬 (얼굴보다 먼저 그려서 눈·코가 위에 오게 한다)
-    if (style === 1) { put(r, 9, 6, 'HHHH'); put(r, 10, 5, 'HHHHHH'); put(r, 11, 4, 'HHHHHHHH'); put(r, 12, 3, 'HHHHHHHHHH'); put(r, 13, 4, 'HHHHHHHH'); put(r, 19, 4, 'HH'); put(r, 20, 4, 'HH'); put(r, 19, 10, 'HH'); put(r, 20, 10, 'HH'); put(r, 15, 3, 'H'); put(r, 16, 3, 'H'); put(r, 15, 12, 'H'); put(r, 16, 12, 'H'); }
-    if (style === 2) { put(r, 1, 2, 'y'); put(r, 2, 2, 'y'); put(r, 3, 2, 'yy'); put(r, 4, 1, 'yyyyy'); put(r, 5, 1, 'yyyy'); put(r, 6, 1, 'yyy'); put(r, 7, 1, 'yy'); put(r, 1, 13, 'q'); put(r, 2, 13, 'q'); put(r, 3, 12, 'qq'); put(r, 4, 11, 'qqqq'); put(r, 5, 12, 'qqq'); put(r, 6, 13, 'qq'); put(r, 18, 14, 'y'); put(r, 19, 13, 'yy'); }
-    if (style === 3) { put(r, 4, 7, 'qq'); put(r, 5, 4, 'q'); put(r, 5, 7, 'qq'); put(r, 5, 11, 'q'); put(r, 6, 5, 'q'); put(r, 6, 10, 'q'); put(r, 6, 7, 'qq'); put(r, 9, 1, 'qq'); put(r, 9, 13, 'qq'); put(r, 11, 1, 'qq'); put(r, 11, 13, 'qq'); put(r, 18, 14, 'q'); put(r, 19, 11, 'q'); put(r, 19, 13, 'q'); }
-    if (style === 4) { put(r, 1, 2, 'q'); put(r, 1, 13, 'q'); put(r, 2, 2, 'q'); put(r, 2, 13, 'q'); put(r, 3, 2, 'qq'); put(r, 3, 12, 'qq'); put(r, 8, 5, 'qqqqqq'); put(r, 9, 4, 'qqqqqqqq'); put(r, 10, 4, 'qq'); put(r, 10, 10, 'qq'); put(r, 19, 4, 'qq'); put(r, 20, 4, 'qq'); put(r, 19, 10, 'qq'); put(r, 20, 10, 'qq'); put(r, 18, 14, 'q'); put(r, 19, 13, 'qq'); put(r, 15, 3, 'q'); put(r, 16, 3, 'q'); put(r, 15, 12, 'q'); put(r, 16, 12, 'q'); }
-    // 얼굴
-    if (frame === 'sleep' || frame === 'blink') { put(r, 10, 3, 'ee'); put(r, 10, 11, 'ee'); }
-    else if (frame === 'happy') { put(r, 9, 4, 'e'); put(r, 10, 3, 'e'); put(r, 10, 5, 'e'); put(r, 9, 11, 'e'); put(r, 10, 10, 'e'); put(r, 10, 12, 'e'); }
-    else { put(r, 9, 3, 'ew'); put(r, 10, 3, 'ee'); put(r, 9, 11, 'we'); put(r, 10, 11, 'ee'); }
-    put(r, 11, 2, 'bb'); put(r, 11, 12, 'bb');
-    put(r, 11, 7, 'nn');
-    if (frame === 'happy') { put(r, 12, 6, 'mMMm'); } else if (frame !== 'sleep') { put(r, 12, 6, 'm'); put(r, 12, 9, 'm'); }
-    // 다리
-    if (frame === 'walk1') { put(r, 20, 3, '.oo.'); put(r, 19, 3, 'ohho'); put(r, 21, 3, '....'); }
-    if (frame === 'walk2') { put(r, 20, 9, '.oo.'); put(r, 19, 9, 'ohho'); put(r, 21, 9, '....'); put(r, 20, 13, 'oo.'); }
-    // 꼬리 살랑 (가만히 있을 때 가끔 반대로)
-    if (frame === 'happy' || frame === 'blink') { put(r, 16, 14, 'o'); put(r, 17, 13, 'oho'); }
-    return r;
-  }
+  // ── 고양이 직원 스프라이트: 72x72 격자에 직접 찍어 그린다 (옷 없음 · 목걸이만) ──
+  // 포즈마다 16장면: 숨쉬기, 꼬리 살랑, 귀 쫑긋, 걷기, 타자 치기, 만세, 잠자기
+  const N = 72;
   const spriteCache = new Map();
-  function sprite(look, frame) {
-    const key = `${look.hair}|${look.cloth}|${look.style}|${frame}`;
+  function sprite(look, pose, f, eyes) {
+    f = ((f | 0) % 16 + 16) % 16; pose = pose || 'idle'; eyes = pose === 'sleep' ? 'closed' : pose === 'happy' ? 'happy' : eyes || 'open';
+    const key = `${look.hair}|${look.cloth}|${look.style}|${pose}|${f}|${eyes}`;
     if (spriteCache.has(key)) return spriteCache.get(key);
-    const hair = HAIR[Math.abs(look.hair) % HAIR.length], cloth = CLOTH[Math.abs(look.cloth) % CLOTH.length];
-    const dark = /^#(3|4|5|6|7)/.test(hair);
-    const pal = { o: OUT, h: hair, H: shade(hair, dark ? 0.82 : 0.55), q: shade(hair, dark ? 0.3 : -0.28), y: '#f2a65a', i: '#ffb3c7', n: '#ff8fa8', e: dark ? '#fff3b0' : '#3d2b3d', w: dark ? '#3d2b3d' : '#ffffff', b: '#ff9db0', m: dark ? '#d9c9d2' : '#8a5f6e', M: '#ff8fa8', c: cloth, C: shade(cloth, 0.4) };
-    const rows = buildRows(Math.abs(look.style) % STYLES.length, frame);
-    const c = document.createElement('canvas'); c.width = 16; c.height = rows.length;
-    const g = c.getContext('2d');
-    rows.forEach((row, y) => { for (let x = 0; x < 16; x++) { const col = pal[row[x]]; if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); } } });
-    spriteCache.set(key, c); return c;
+    const fur = HAIR[Math.abs(look.hair) % HAIR.length], collar = CLOTH[Math.abs(look.cloth) % CLOTH.length], style = Math.abs(look.style) % STYLES.length;
+    const dark = /^#[3-7]/.test(fur);
+    const C = { fur, lite: shade(fur, dark ? 0.8 : 0.6), deep: shade(fur, dark ? 0.28 : -0.26), shadow: shade(fur, dark ? -0.3 : -0.13), glow: shade(fur, dark ? 0.16 : 0.3),
+      ear: '#ffb3c7', nose: '#ff8fa8', blush: '#ff9db0', eye: dark ? '#ffe98a' : '#3a2b3a', pupil: dark ? '#3a2b3a' : '#ffffff', mouth: dark ? '#e6d5dd' : '#8a5f6e', orange: '#f2a65a', collar, bell: '#ffd84d' };
+    const px = new Array(N * N).fill(null), body = new Uint8Array(N * N);
+    const set = (x, y, c, onlyFur) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= N || y >= N) return; const i = y * N + x; if (onlyFur && !body[i]) return; px[i] = c; if (!onlyFur) body[i] = 1; };
+    const ell = (cx, cy, rx, ry, c, onlyFur) => { for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) set(x, y, c, onlyFur); };
+    const tri = (ax, ay, bx, by, cx, cy, c, onlyFur) => { const minX = Math.floor(Math.min(ax, bx, cx)), maxX = Math.ceil(Math.max(ax, bx, cx)), minY = Math.floor(Math.min(ay, by, cy)), maxY = Math.ceil(Math.max(ay, by, cy)), sg = (x1, y1, x2, y2, x, y) => (x - x2) * (y1 - y2) - (x1 - x2) * (y - y2);
+      for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) { const d1 = sg(ax, ay, bx, by, x + .5, y + .5), d2 = sg(bx, by, cx, cy, x + .5, y + .5), d3 = sg(cx, cy, ax, ay, x + .5, y + .5); if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) set(x, y, c, onlyFur); } };
+    const line = (x1, y1, x2, y2, c, onlyFur) => { const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1); for (let i = 0; i <= n; i++) set(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n, c, onlyFur); };
+    const a = f / 16 * Math.PI * 2, sin = Math.sin, walk = pose === 'walk', work = pose === 'work', happy = pose === 'happy', sleep = pose === 'sleep';
+    const breath = sleep ? sin(a) * 1.2 : walk ? Math.abs(sin(a)) * -2 : work ? sin(a * 2) * .6 : sin(a) * .8;   // 몸이 오르내림
+    const hy = 27 + (happy ? -2 : 0) + (walk ? Math.abs(sin(a)) * -2 : sleep ? 3 + sin(a) * .8 : work ? Math.abs(sin(a * 2)) * 1.2 : sin(a) * .6); // 머리 높이
+    const hx = 36 + (walk ? sin(a) * 1 : 0);
+    const by = 54 + (sleep ? 2 : 0);
+    const point = style === 4 ? C.deep : C.fur, sock = style === 1 ? C.lite : style === 4 ? C.deep : C.fur;
+    // 꼬리 (몸 뒤) — 살랑살랑
+    { const sway = sleep ? .3 : happy ? 2.2 : walk ? 1.2 : 1, up = walk || happy ? 30 : 24;
+      for (let t = 0; t <= 1; t += .02) { const x = 48 + 13 * t + sin(a + t * 2.4) * 5 * t * sway, y = 64 - up * t + Math.cos(a + t * 2) * 1.5 * t; ell(x, y, 3.6 - t * 1, 3.6 - t * 1, t > .72 ? (style === 4 ? C.deep : style === 1 ? C.lite : style === 2 ? C.orange : C.fur) : C.fur); }
+      if (style === 3) for (const t of [.25, .45, .65]) { const x = 48 + 13 * t + sin(a + t * 2.4) * 5 * t * sway, y = 64 - up * t + Math.cos(a + t * 2) * 1.5 * t; line(x - 3, y - 1, x + 3, y + 1, C.deep, true); } }
+    // 뒷발 · 몸통
+    ell(26, 66, 6.5, 4, sock); ell(46, 66, 6.5, 4, sock);
+    ell(36, by + breath * .4, 15, 13.5 - breath * .3, C.fur);
+    ell(36, by + 2, 8.5, 9.5, style === 1 ? C.lite : C.lite, true); // 배
+    if (style === 2) { ell(27, by - 2, 6, 7, C.orange, true); ell(47, by + 4, 5, 6, C.deep, true); ell(36, by + 2, 8.5, 9.5, C.lite, true); }
+    if (style === 3) { for (const yy of [-5, 0, 5]) { line(22, by + yy, 26, by + yy + 1, C.deep, true); line(50, by + yy, 46, by + yy + 1, C.deep, true); } }
+    // 앞발
+    { const tap = work ? (f % 4 < 2 ? -3 : 0) : 0, tap2 = work ? (f % 4 < 2 ? 0 : -3) : 0, l = walk ? Math.max(0, sin(a)) * -5 : 0, r = walk ? Math.max(0, -sin(a)) * -5 : 0;
+      if (happy) { ell(17, 42 + sin(a * 2) * 2, 5, 6, sock); ell(55, 42 - sin(a * 2) * 2, 5, 6, sock); }
+      else if (work) { ell(28, 60 + tap, 5.5, 5, sock); ell(44, 60 + tap2, 5.5, 5, sock); }
+      else { ell(29, 64 + l, 5.5, 5.5, sock); ell(43, 64 + r, 5.5, 5.5, sock); } }
+    // 턱 밑 그늘 → 목걸이
+    ell(hx, hy + 1.5, 24.5, 20.5, C.shadow, true);
+    if (!sleep) { for (let x = -9; x <= 9; x++) { const y = hy + 18.5 + (1 - (x / 9) ** 2) * 2.2; set(hx + x, y, C.collar, true); set(hx + x, y + 1, C.collar, true); } ell(hx, hy + 22.5, 2, 2, C.bell, true); set(hx, hy + 23, '#b8860b', true); }
+    // 귀 (머리보다 먼저) — 가끔 쫑긋
+    { const tw = pose === 'idle' && (f === 5 || f === 6) ? 2 : 0, droop = sleep ? 3 : 0;
+      tri(hx - 22, hy - 6, hx - 19 - droop, hy - 25 + droop, hx - 5, hy - 15, style === 2 ? C.orange : point); tri(hx + 22, hy - 6, hx + 19 + droop + tw, hy - 25 + droop - tw, hx + 5, hy - 15, style === 2 ? C.deep : point);
+      tri(hx - 19, hy - 9, hx - 17.5 - droop, hy - 20 + droop, hx - 9, hy - 14, C.ear); tri(hx + 19, hy - 9, hx + 17.5 + droop + tw, hy - 20 + droop - tw, hx + 9, hy - 14, C.ear); }
+    // 머리
+    ell(hx, hy, 23.5, 19.5, C.fur);
+    ell(hx - 9, hy - 12, 7, 3, C.glow, true); // 윤기
+    if (style === 1) { ell(hx, hy + 9, 11, 9, C.lite, true); tri(hx - 3, hy + 2, hx + 3, hy + 2, hx, hy - 9, C.lite, true); }
+    else ell(hx, hy + 9.5, 8.5, 6, C.lite, true); // 주둥이
+    if (style === 2) { ell(hx - 15, hy - 8, 10, 9, C.orange, true); ell(hx + 16, hy - 9, 8, 8, C.deep, true); }
+    if (style === 3) { line(hx, hy - 19, hx, hy - 12, C.deep, true); line(hx - 1, hy - 19, hx - 1, hy - 12, C.deep, true); line(hx - 6, hy - 18, hx - 5, hy - 13, C.deep, true); line(hx + 5, hy - 18, hx + 4, hy - 13, C.deep, true); for (const yy of [0, 5]) { line(hx - 23, hy + yy, hx - 17, hy + yy + 1, C.deep, true); line(hx + 22, hy + yy, hx + 16, hy + yy + 1, C.deep, true); } }
+    if (style === 4) { ell(hx, hy + 5, 13, 11, C.deep, true); ell(hx, hy + 10, 7, 5, shade(fur, dark ? 0.5 : -0.05), true); }
+    // 얼굴
+    const ex = 11, ey = hy + 2;
+    if (eyes === 'closed') { for (const sx of [-1, 1]) { line(hx + sx * ex - 3, ey + 1, hx + sx * ex + 3, ey + 1, C.eye, true); set(hx + sx * ex - 4, ey, C.eye, true); set(hx + sx * ex + 4, ey, C.eye, true); } }
+    else if (eyes === 'happy') { for (const sx of [-1, 1]) { line(hx + sx * ex - 4, ey + 2, hx + sx * ex, ey - 2, C.eye, true); line(hx + sx * ex, ey - 2, hx + sx * ex + 4, ey + 2, C.eye, true); line(hx + sx * ex - 4, ey + 3, hx + sx * ex, ey - 1, C.eye, true); line(hx + sx * ex, ey - 1, hx + sx * ex + 4, ey + 3, C.eye, true); } }
+    else { for (const sx of [-1, 1]) { ell(hx + sx * ex, ey, 3.6, 4.6, C.eye, true); ell(hx + sx * ex - 1, ey - 1.5, 1.4, 1.6, C.pupil, true); set(hx + sx * ex + 1, ey + 2, C.pupil, true); } }
+    ell(hx - 17, hy + 8, 3.5, 2.2, C.blush, true); ell(hx + 17, hy + 8, 3.5, 2.2, C.blush, true);
+    tri(hx - 2, hy + 6, hx + 2, hy + 6, hx, hy + 8.5, C.nose, true); set(hx - 1, hy + 6, C.nose, true); set(hx, hy + 6, C.nose, true);
+    if (happy) { ell(hx, hy + 11.5, 2.6, 2.4, C.nose, true); line(hx - 3, hy + 9, hx + 2, hy + 9, C.mouth, true); }
+    else if (!sleep) { set(hx - 1, hy + 9, C.mouth, true); set(hx, hy + 9, C.mouth, true); line(hx - 1, hy + 10, hx - 3, hy + 11, C.mouth, true); line(hx, hy + 10, hx + 2, hy + 11, C.mouth, true); set(hx - 4, hy + 10, C.mouth, true); set(hx + 3, hy + 10, C.mouth, true); }
+    else { set(hx - 1, hy + 10, C.mouth, true); set(hx, hy + 10, C.mouth, true); }
+    for (const sx of [-1, 1]) { line(hx + sx * 19, hy + 5, hx + sx * 27, hy + 3, '#ffffff'); line(hx + sx * 19, hy + 8, hx + sx * 27, hy + 9, '#ffffff'); } // 수염
+    // 입체감: 오른쪽 아래 가장자리를 살짝 어둡게
+    const base = px.slice();
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; if (base[i] !== C.fur) continue; const j = Math.min(N - 1, y + 2) * N + Math.min(N - 1, x + 2); if (!body[j] || y + 2 >= N) px[i] = C.shadow; }
+    // 외곽선
+    const cv = document.createElement('canvas'); cv.width = N; cv.height = N; const cg = cv.getContext('2d');
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; let c = px[i];
+      if (!c) { if ((x > 0 && body[i - 1]) || (x < N - 1 && body[i + 1]) || (y > 0 && body[i - N]) || (y < N - 1 && body[i + N])) c = OUT; else continue; }
+      cg.fillStyle = c; cg.fillRect(x, y, 1, 1); }
+    spriteCache.set(key, cv); return cv;
   }
   function avatarURL(look) {
-    const s = sprite(look, 'stand'), c = document.createElement('canvas'); c.width = 64; c.height = 64;
-    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(s, 0, 0, 16, 16, 0, 0, 64, 64); return c.toDataURL();
+    const s = sprite(look, 'idle', 0), c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(s, 6, 0, 60, 60, 2, 2, 60, 60); return c.toDataURL();
   }
 
   const CAT = ['.o......o.', 'oko....oko', 'okkooookko', 'okkkkkkkko', 'okekkkkeko', 'okbkppkbko', '.okkkkkko.', '.okkkkkkoo', '.okkkkkkok', '..oo..oo.o'];
@@ -98,7 +113,7 @@
     botC.set(col, c); return c;
   }
   const MEET = [[372, 188], [438, 188], [405, 216], [405, 152]];
-  const IDLE_SAY = ['☕ 커피 한 잔', '🧘 스트레칭', '🐱 야옹이 어딨지', '🍪 간식 타임', '🎵 흥얼흥얼', '💭 다음 일 구상 중', '🌿 화분 물 주기'];
+  const IDLE_SAY = ['☕ 커피 한 잔', '🧘 스트레칭', '🐟 간식 생각', '🍪 간식 타임', '🎵 흥얼흥얼', '💭 다음 일 구상 중', '🌿 화분 물 주기'];
   const confetti = [];
 
   // ── 배치 ──
@@ -284,31 +299,32 @@
   }
   function drawEnt(e, a, t, i) {
     const look = a.look || { hair: i, cloth: i, style: 0 };
-    let frame = 'stand', oy = 0;
+    let pose = 'idle', f = Math.floor(t * 8 + i * 3), eyes = 'open', oy = 0;
     const sleeping = e.mode === 'sleep' && e.arrived;
-    if (sleeping) frame = 'sleep';
-    else if (e.moving) { frame = Math.floor(t * 7 + i) % 2 ? 'walk1' : 'walk2'; oy = Math.floor(t * 7 + i) % 2; }
-    else if (e.celebrate > t) { frame = 'happy'; oy = -Math.abs(Math.sin((e.celebrate - t) * 9)) * 6; }
-    else if (a.speaking && e.arrived) { frame = Math.floor(t * 4) % 2 ? 'happy' : 'stand'; oy = -(Math.floor(t * 4) % 2); }
-    else if (e.seated && a.status === 'working' && a.act === 'read') { if (Math.floor(t * 0.7 + i * 0.3) % 4 === 0) frame = 'blink'; }
-    else if (e.seated && a.status === 'working') { oy = Math.floor(t * 5 + i) % 2; if (Math.floor(t * 0.7 + i * 0.3) % 6 === 0) frame = 'blink'; }
-    else if (Math.floor(t * 0.5 + i * 0.37) % 7 === 0 && (t * 0.5 + i * 0.37) % 1 < 0.15) frame = 'blink';
-    const s = sprite(look, frame), sx = Math.round(e.x - 16), sy = Math.round(e.y - 44 + oy);
+    const blink = Math.floor(t * 0.5 + i * 0.37) % 7 === 0 && (t * 0.5 + i * 0.37) % 1 < 0.15;
+    if (sleeping) { pose = 'sleep'; f = Math.floor(t * 3 + i * 5); }
+    else if (e.moving) { pose = 'walk'; f = Math.floor(t * 18 + i * 3); }
+    else if (e.celebrate > t) { pose = 'happy'; f = Math.floor(t * 16); oy = -Math.abs(Math.sin((e.celebrate - t) * 9)) * 6; }
+    else if (a.speaking && e.arrived) { if (Math.floor(t * 3) % 2) pose = 'happy'; f = Math.floor(t * 12); }
+    else if (e.seated && a.status === 'working' && a.act === 'read') { f = Math.floor(t * 5 + i * 3); if (Math.floor(t * 0.7 + i * 0.3) % 4 === 0) eyes = 'closed'; }
+    else if (e.seated && a.status === 'working') { pose = 'work'; f = Math.floor(t * 12 + i * 3); if (blink) eyes = 'closed'; }
+    else if (blink) eyes = 'closed';
+    const s = sprite(look, pose, f, eyes), sx = Math.round(e.x - 18), sy = Math.round(e.y - 35 + oy);
     if (sleeping && i % 8 < 6) { // 빈백에 폭 파묻힘
-      g.drawImage(s, 0, 0, 16, 15, sx, sy + 12, 32, 30);
+      g.drawImage(s, 0, 0, N, 52, sx, sy + 9, 36, 26);
     } else {
-      if (!e.seated) R(e.x - 9, e.y - 2, 18, 3, 'rgba(90,60,60,.16)');
-      g.drawImage(s, sx, sy, 32, 44);
+      if (!e.seated) { g.fillStyle = 'rgba(40,40,60,.16)'; g.beginPath(); g.ellipse(e.x, e.y, 11, 2.5, 0, 0, Math.PI * 2); g.fill(); }
+      g.drawImage(s, sx, sy, 36, 36);
     }
     if (sleeping) { const ph = (t * 0.6 + i * 0.3) % 1; g.globalAlpha = 1 - ph; g.fillStyle = '#7d86ad'; g.font = 'bold 9px monospace'; g.fillText('z', e.x + 10 + ph * 6, e.y - 30 - ph * 14); g.globalAlpha = 1; }
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
-    if (now - last < 50) return; const dt = Math.min(0.2, (now - last) / 1000); last = now;
+    if (now - last < 33) return; const dt = Math.min(0.2, (now - last) / 1000); last = now;
     const t = (now - t0) / 1000;
     if (!state || document.hidden) return;
-    g.imageSmoothingEnabled = false;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false;
     drawBackground(t);
     const agents = state.agents.slice(0, 8);
     const items = [];
@@ -325,7 +341,7 @@
     cat.wait -= dt;
     if (Math.hypot(cat.tx - cat.x, cat.ty - cat.y) > 1) { const dx = cat.tx - cat.x, dy = cat.ty - cat.y, d = Math.hypot(dx, dy); cat.x += dx / d * 26 * dt; cat.y += dy / d * 26 * dt; cat.flip = dx < 0; }
     else if (cat.wait <= 0) { const p = WANDER[Math.floor(Math.random() * WANDER.length)]; if (p[1] === cat.y || Math.random() < 0.3) { cat.tx = p[0]; cat.ty = p[1]; } cat.wait = 4 + Math.random() * 8; }
-    items.push({ y: cat.y, draw: () => { const hop = Math.hypot(cat.tx - cat.x, cat.ty - cat.y) > 1 ? Math.floor(t * 8) % 2 : 0; g.save(); g.translate(Math.round(cat.x), Math.round(cat.y - 18 - hop)); if (cat.flip) g.scale(-1, 1); g.drawImage(catSprite(), -10, 0, 20, 20); g.restore(); } });
+    if (false) items.push({ y: cat.y, draw: () => { const hop = Math.hypot(cat.tx - cat.x, cat.ty - cat.y) > 1 ? Math.floor(t * 8) % 2 : 0; g.save(); g.translate(Math.round(cat.x), Math.round(cat.y - 18 - hop)); if (cat.flip) g.scale(-1, 1); g.drawImage(catSprite(), -10, 0, 20, 20); g.restore(); } });
     items.sort((p, q) => p.y - q.y).forEach(it => it.draw());
     if (!sky()[2]) { // 밤: 살짝 어둡게, 일하는 자리는 모니터 불빛
       R(0, 86, W, H - 86, 'rgba(30,26,80,.24)'); R(0, 0, W, 86, 'rgba(30,26,80,.14)');
@@ -358,7 +374,7 @@
       const job = a.status === 'off' ? '🏖️ 휴가 중' : a.status === 'working' ? '📌 ' + cut((state.tasks.find(x => x.status === 'running' && x.runBy === a.id) || {}).title || '업무 중', 22)
         : a.status === 'meeting' ? '🗣️ 회의 중' : a.status === 'review' ? '🔍 검토 중' : a.status === 'sleep' ? '💤 사용량 충전 중' : '☕ 대기 중';
       const hd = el('h' + a.id, 'head'), hh = `<b>${escH(cut(a.name, 10))}</b> ${escH(cut(a.role || '', 14))}<i>${escH(job)}</i>`;
-      if (hd._h !== hh) { hd.innerHTML = hh; hd._h = hh; } hd.classList.toggle('busy', a.status === 'working'); pos(hd, e.x, Math.max(16, e.y - 45)); hd.onclick = () => onPick(a);
+      if (hd._h !== hh) { hd.innerHTML = hh; hd._h = hh; } hd.classList.toggle('busy', a.status === 'working'); pos(hd, e.x, Math.max(16, e.y - 37)); hd.onclick = () => onPick(a);
       let text = '', cls = 'bubble';
       if (e.say && e.sayUntil > t) { text = e.say; cls += ' report'; }
       else if (e.mode === 'sleep' && e.arrived) text = a.status === 'off' ? '휴가 중' : '💤 충전 중';
@@ -367,7 +383,7 @@
       else if (e.mode === 'meeting' && e.arrived) text = a.speaking ? '🗣️ ' + '···'.slice(0, 1 + Math.floor(t * 3) % 3) : '';
       else if (e.mode === 'idle' && state.tasks.some(x => x.status === 'waiting' && x.runBy === a.id)) { text = '🙋 질문 있어요!'; cls += ' ask'; }
       else if (e.mode === 'idle' && e.idleSay && e.idleUntil > performance.now() && !e.moving) text = e.idleSay;
-      if (text) { const b = el('b' + a.id, cls); b.className = cls; let by = e.y - (e.mode === 'sleep' && i % 8 < 6 ? 34 : 46) - 22; const big = cls.includes('report');
+      if (text) { const b = el('b' + a.id, cls); b.className = cls; let by = e.y - (e.mode === 'sleep' && i % 8 < 6 ? 30 : 38) - 22; const big = cls.includes('report');
         for (let k = 0; k < 4 && placed.some(p => Math.abs(p.x - e.x) < (big || p.big ? 76 : 50) && Math.abs(p.y - by) < (big || p.big ? 30 : 14)); k++) by -= big ? 30 : 14;
         placed.push({ x: e.x, y: by, big }); pos(b, e.x, Math.max(26, by)); if (b.textContent !== text) b.textContent = text; b.onclick = () => onPick(a); }
     });
@@ -376,7 +392,8 @@
 
   window.Office = {
     HAIR, CLOTH, STYLES, avatarURL, THEMES: Object.entries(THEMES).map(([id, v]) => ({ id, name: v.name })),
-    init(c, ov, pick) { canvas = c; g = c.getContext('2d'); overlay = ov; onPick = pick || onPick; requestAnimationFrame(frame); },
+    init(c, ov, pick) { canvas = c; c.width = W * 2; c.height = H * 2; g = c.getContext('2d'); // 화면은 2배 촘촘하게 그린다 (고양이 스프라이트가 화면 점과 1:1)
+       overlay = ov; onPick = pick || onPick; requestAnimationFrame(frame); },
     setState(s) { state = s; },
     say(agentId, text, kind) {
       const e = ents.get(agentId); if (!e) return; const t = (performance.now() - t0) / 1000;
