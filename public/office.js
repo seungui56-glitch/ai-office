@@ -32,7 +32,26 @@
     const sq = sleep ? beat : walk ? step : work ? (f >> 1 & 1) : beat; // 숨쉴 때 1칸 납작해짐
     const dx = walk ? (step ? 1 : 0) : 0;                       // 뒤뚱뒤뚱
     const cx = 10.5 + dx, tipC = style === 4 ? C.deep : style === 1 ? C.lite : style === 2 ? C.orange : C.fur;
-    if (sleep) {
+    const roll = pose === 'roll';
+    if (roll) {
+      // 발라당: 배를 보이고 비스듬히 누워 앞발을 오므린다. 발과 꼬리를 꼼지락
+      const rot = (cx0, cy0, rx, ry, ang, c, onlyFur) => { const ca = Math.cos(ang), sa = Math.sin(ang); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const X = x + .5 - cx0, Y = y + .5 - cy0, u = X * ca + Y * sa, v = -X * sa + Y * ca; if ((u / rx) ** 2 + (v / ry) ** 2 <= 1) set(x, y, c, onlyFur); } };
+      const k = step, rx0 = beat ? 0 : 0, A = .66, legC = style === 4 ? C.deep : C.fur, pawC = style === 1 ? C.lite : style === 4 ? C.deep : C.fur;
+      const hc = legC === C.fur ? pawC : legC;
+      dots([[20, 21], [21, 21], [22, 21], [22, 20], [23, 20 - k], [23, 19 - k]], C.fur); dots([[23, 20 - k], [23, 19 - k]], tipC);   // 꼬리
+      ell(21 - k * .5, 11.5 + k, 2.3, 2.3, hc); ell(15.5, 21.3 - k * .6, 2.4, 2.1, hc);                    // 뒷발 (몸 밖으로 쏙)
+      rot(14, 15, 7.6, 6.9, .5, C.fur);                                                                  // 통통한 몸
+      ell(8, 9.5, 6.4, 5.8, C.fur);                                                                       // 머리 (왼쪽 위)
+      dots([[1, 3], [2, 3], [1, 4], [2, 4], [3, 4], [2, 5], [3, 5], [4, 5], [3, 6]], style === 2 ? C.orange : style === 4 ? C.deep : C.fur);   // 귀
+      dots([[11, 1], [11, 2], [10, 2], [12, 3], [11, 3], [10, 3], [12, 4], [11, 4], [10, 4], [13, 4]], style === 2 ? C.deep : style === 4 ? C.deep : C.fur);
+      rot(15, 16, 5.3, 4.6, .5, C.lite, true);                                                           // 배
+      if (style === 2) { ell(19.5, 16, 2.2, 2.6, C.orange, true); ell(9, 17, 2.2, 2, C.deep, true); }
+      if (style === 3) { dots([[19, 12], [20, 13], [20, 16], [21, 17], [8, 16], [9, 17], [11, 20], [12, 21]], C.deep, true); dots([[6, 5], [7, 5], [7, 6]], C.deep, true); }
+      if (style === 4) ell(8, 10.5, 3.2, 2.6, C.deep, true);
+      // 가슴 위에 오므린 앞발: 작은 덩어리에 어두운 밑줄
+      const paw = (x, y, c) => { dots([[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]], c, true); dots([[x - 1, y + 1], [x, y + 2], [x + 1, y + 2], [x + 2, y + 1]], INK, true); };
+      paw(11, 14 + k, pawC === C.lite ? C.fur : pawC); paw(15, 12 + (1 - k), pawC === C.lite ? C.fur : pawC);
+    } else if (sleep) {
       // 식빵 자세: 납작하고 넓게
       ell(cx + .5, 18.5 - sq * .5, 9.5, 4.6 + sq * .5, C.fur); ell(cx + .5, 15.5, 6.5, 4.2, C.fur);
       dots([[5, 9], [5, 10], [6, 10], [4, 11], [5, 11], [6, 11], [7, 11], [16, 9], [16, 10], [15, 10], [17, 11], [16, 11], [15, 11], [14, 11]].map(([x, y]) => [x + dx, y + sq]), style === 4 ? C.deep : C.fur);
@@ -58,15 +77,21 @@
       if (happy) dots([[1 + dx, 12 - step], [2 + dx, 13 - step], [20 + dx, 12 - (1 - step)], [19 + dx, 13 - (1 - step)]], C.fur); // 만세
     }
     const oy = sleep ? 5 : sq;                                   // 얼굴 높이
+    if (!roll) {
     // 무늬
     if (style === 1) { ell(cx + .5, 17.5 + (sleep ? 1 : 0), 4.2, 4, C.lite, true); dots([[10 + dx, 12 + oy], [11 + dx, 12 + oy], [10 + dx, 13 + oy], [11 + dx, 13 + oy]], C.lite, true); }
     if (style === 2) { ell(6 + dx, 8 + oy, 3.2, 3, C.orange, true); ell(16 + dx, 17, 3, 3.4, C.deep, true); ell(5 + dx, 18, 2.6, 2.6, C.orange, true); }
     if (style === 3) { dots([[10, 6], [11, 6], [9, 7], [12, 7], [10, 7], [11, 7]].map(([x, y]) => [x + dx, y + oy]), C.deep, true); for (const y of [15, 17, 19]) dots([[2 + dx, y], [3 + dx, y], [4 + dx, y + (y === 17 ? 0 : 0)], [19 + dx, y], [18 + dx, y], [17 + dx, y]].filter((_, k) => y === 17 || k % 3 !== 2), C.deep, true); }
     if (style === 4) { ell(cx + .5, 11 + oy, 3.6, 2.8, C.deep, true); }
+    }
     // 가장자리 음영 (오른쪽 아래)
     const base = px.slice();
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; if (base[i] !== C.fur) continue; const rgt = x + 1 < N && body[i + 1], dwn = y + 1 < N && body[i + N]; if (!rgt || !dwn) px[i] = C.edge; }
-    // 얼굴: 점 눈 · 분홍 볼 · ㅅ 입
+    if (roll) { // 누운 얼굴 (비스듬히)
+      const e2 = style === 4 && !dark ? '#bfe6ff' : C.eye;
+      if (eyes === 'closed') dots([[4, 10], [5, 10], [10, 9], [11, 9]], e2, true); else dots([[5, 9], [5, 10], [10, 8], [10, 9]], e2, true);
+      dots([[3, 12], [4, 12], [11, 11], [12, 11]], C.blush, true); dots([[7, 11], [8, 11], [6, 12], [9, 12]], dark ? '#fff3b0' : INK, true);
+    } else {
     const ex1 = 6 + dx, ex2 = 15 + dx, ey = 10 + oy, ec2 = style === 4 && !dark ? '#bfe6ff' : C.eye;
     if (eyes === 'closed') dots([[ex1 - 1, ey], [ex1, ey], [ex2, ey], [ex2 + 1, ey]], ec2, true);
     else if (eyes === 'happy') dots([[ex1 - 1, ey], [ex1, ey - 1], [ex1 + 1, ey], [ex2 - 1, ey], [ex2, ey - 1], [ex2 + 1, ey]], ec2, true);
@@ -79,6 +104,7 @@
     // 타자: 앞발 두 개가 번갈아 톡톡
     if (work) { const t2 = f >> 1 & 1; dots([[7 + dx, 17 - t2], [8 + dx, 17 - t2], [13 + dx, 16 + t2], [14 + dx, 16 + t2]], C.lite, true); dots([[7 + dx, 18 - t2], [8 + dx, 18 - t2], [13 + dx, 17 + t2], [14 + dx, 17 + t2]], C.edge, true); }
     else if (!sleep && !happy) dots([[8 + dx, 20], [8 + dx, 21], [13 + dx, 20], [13 + dx, 21]], C.edge, true); // 앞다리 선
+    }
     // 굵은 외곽선
     const cv = document.createElement('canvas'); cv.width = N; cv.height = N; const cg = cv.getContext('2d');
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; let c = px[i];
@@ -306,7 +332,7 @@
     else if (a.speaking && e.arrived) { if (Math.floor(t * 3) % 2) pose = 'happy'; f = Math.floor(t * 12); }
     else if (e.seated && a.status === 'working' && a.act === 'read') { f = Math.floor(t * 5 + i * 3); if (Math.floor(t * 0.7 + i * 0.3) % 4 === 0) eyes = 'closed'; }
     else if (e.seated && a.status === 'working') { pose = 'work'; f = Math.floor(t * 12 + i * 3); if (blink) eyes = 'closed'; }
-    else if (blink) eyes = 'closed';
+    else { if (blink) eyes = 'closed'; if (a.status === 'idle' && !e.seated && Math.floor(t / 7 + i * 1.7) % 3 === 0) { pose = 'roll'; f = Math.floor(t * 6 + i * 3); } } // 한가하면 가끔 발라당
     const s = sprite(look, pose, f, eyes), sx = Math.round(e.x - 18), sy = Math.round(e.y - 35 + oy);
     if (e.px != null && Math.abs(e.x - e.px) > .05) e.face = e.x > e.px ? 1 : -1; e.px = e.x; // 걷는 방향을 본다
     if (!e.seated && !sleeping) { g.fillStyle = 'rgba(40,40,60,.16)'; g.beginPath(); g.ellipse(e.x, e.y, pose === 'walk' ? 13 : 11, 2.5, 0, 0, Math.PI * 2); g.fill(); }
