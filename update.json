@@ -1,14 +1,14 @@
 {
- "version": "3.8.0",
+ "version": "3.9.0",
  "files": [
   {
    "p": "server.js",
-   "h": "ab6fd40ca3e0c97ed92dc0245103401574b847ec6345cfd7fbcb676c549454d1",
-   "n": 96355
+   "h": "03ea5f3b17e9a9f9812e52f94765f5e2ca3d47c9ddaf7024d8289a5fcf887fd2",
+   "n": 97058
   },
   {
    "p": "package.json",
-   "h": "fd58467bc52abb62a5d46348bb154fceb86947e937ab5ffef534031d7b2b6ad3",
+   "h": "11ff985ba2d02f4bd34718644686e6064c78a84781c27070e4e0ecd4e3ccfeac",
    "n": 765
   },
   {
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "69c9a5bc8e1ec4438f796b31adee6b45ba9b8ac3d9095acbfcb1785b20f1615a",
-   "n": 54030
+   "h": "13ff97f4444d2f710b3c6afae29c10508c6041084027566028de92d105013f7b",
+   "n": 54657
   },
   {
    "p": "public/fonts/Pretendard-LICENSE.txt",
@@ -78,8 +78,8 @@
   },
   {
    "p": "public/index.html",
-   "h": "4f54a559eb2cfd41c52f52d05f169cb37b21aeb2989373b98c961600a3f264ae",
-   "n": 3503
+   "h": "23535cf34e1065b9732f7fdfe1a2b56a2ebbf60c1eb6a31a669149a46a8dad73",
+   "n": 3758
   },
   {
    "p": "public/manifest.webmanifest",
@@ -138,8 +138,8 @@
   },
   {
    "p": "desktop/main.js",
-   "h": "7be36c1edadca67204bb711246b170450689ccee576fce759503682a083ed620",
-   "n": 16304
+   "h": "fc93fc732e878f37f7dfda7305bcaeea1b1e0ca0eb6de24e4a14551a5579209f",
+   "n": 16429
   },
   {
    "p": "desktop/preload.js",

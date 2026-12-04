@@ -5,7 +5,8 @@ const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3
 const hm = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 // 데스크톱·휴대폰 앱이 주소가 바뀐 사무실에 다시 접속할 때 로그인 정보를 주소 끝(#t=)에 붙여 넘겨준다
-{ const h = /^#t=([0-9a-f]{64})$/.exec(location.hash); if (h) { store.set('token', h[1]); try { history.replaceState(null, '', location.pathname); } catch {} } }
+{ const o = /^#id=(.{6,60})$/.exec(location.hash); if (o) { try { store.set('oid', decodeURIComponent(o[1])); history.replaceState(null, '', location.pathname); } catch {} }
+  const h = /^#t=([0-9a-f]{64})$/.exec(location.hash); if (h) { store.set('token', h[1]); try { history.replaceState(null, '', location.pathname); } catch {} } }
 const shell = (k, v) => { try { if (window.officeShell && officeShell[k]) officeShell[k](v || ''); else if (window.AndroidOffice && AndroidOffice[k]) AndroidOffice[k](v || ''); } catch {} };
 let token = store.get('token') || '', state = null, es = null, lastFeedId = null, settingsDrawn = false, showOld = false, knownDec = null;
 const pctMode = () => state.usage && state.usage.unit === 'pct';
@@ -79,14 +80,16 @@ function showLogin() {
   const ask = async () => {
     if ($('#login').hidden) return clearInterval(pairTimer);
     try {
-      const r = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ id, secret, name: devName() }) }), j = await r.json();
+      const r = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ id, secret, name: devName(), ...(store.get('oid') ? { oid: store.get('oid') } : {}) }) }), j = await r.json();
       if (j.token) { clearInterval(pairTimer); token = j.token; store.set('token', token); return start(); }
-      if (j.pending) { $('#pairMsg').textContent = '본사 PC 화면에서 이 기기를 "허용"해 주세요.'; $('#pairTag').textContent = devName() + ' · ' + j.tag; }
+      if (j.pending) { $('#pairMsg').textContent = store.get('oid') ? '사무실 아이디가 맞지 않아요. 다시 입력해 주세요.' : '사무실 아이디를 입력하면 바로 연결돼요.'; $('#pairTag').textContent = ''; $('#pairId').hidden = false; }
       else $('#pairMsg').textContent = j.error || '연결 요청에 실패했어요.';
     } catch { $('#pairMsg').textContent = '본사 PC에 연결할 수 없어요. 잠시 뒤 다시 시도합니다…'; }
   };
   ask(); pairTimer = setInterval(ask, 2500);
 }
+const pairGo = () => { const v = $('#pairOid').value.trim().toLowerCase(); if (!v) return; store.set('oid', v); $('#pairMsg').textContent = '연결하는 중…'; showLogin(); };
+$('#pairGo').onclick = pairGo; $('#pairOid').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairGo(); } };
 $('#usePw').onclick = () => { clearInterval(pairTimer); $('#pairBox').hidden = true; $('#pwBox').hidden = false; $('#pw').focus(); };
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#loginErr').textContent = '';

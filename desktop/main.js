@@ -191,7 +191,7 @@ async function loadOffice(again) {
       pass = j.mac === crypto.createHmac('sha256', mode.token).update(n + '|' + mode.url).digest('hex');
     } catch {}
   }
-  win.loadURL(mode.url + '/' + (pass ? '#t=' + mode.token : ''));
+  win.loadURL(mode.url + '/' + (pass ? '#t=' + mode.token : mode.code ? '#id=' + encodeURIComponent(mode.code) : '')); // 처음이면 아이디를 넘겨 '허용' 없이 바로 등록된다
 }
 function show() { if (win) { win.show(); win.focus(); return; } if (!mode) return showChooser(); loadOffice(!!mode.code); }
 

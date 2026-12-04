@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
 
     private void load(String url, boolean passToken) {
         String t = prefs.getString("token", "");
-        web.loadUrl(url + (url.endsWith("/") ? "" : "/") + (passToken && t.length() > 0 ? "#t=" + t : ""));
+        web.loadUrl(url + (url.endsWith("/") ? "" : "/") + (passToken && t.length() > 0 ? "#t=" + t : code().length() > 0 ? "#id=" + android.net.Uri.encode(code()) : ""));
     }
 
     private static String hex(byte[] b) { StringBuilder sb = new StringBuilder(); for (byte x : b) sb.append(String.format("%02x", x & 0xff)); return sb.toString(); }

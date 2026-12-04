@@ -897,6 +897,7 @@ async function setOfficeId(raw) {
 const devKey = t => crypto.createHash('sha256').update('k:' + t).digest('hex').slice(0, 16);
 const hmac = (k, n) => crypto.createHmac('sha256', k).update(n).digest('hex');
 const devByToken = tok => S.devices.find(d => d.approved && d.token && safeEq(tok, d.token));
+let oidWin = { at: 0, bad: 0 };
 function pair(b) {
   const id = str(b.id, 40), secret = str(b.secret, 80); if (!/^[0-9a-f]{16,40}$/.test(id) || secret.length < 16) return { error: '잘못된 요청' };
   const now = Date.now(); S.devices = S.devices.filter(d => d.approved || now - d.at < 10 * 60000);
@@ -907,8 +908,14 @@ function pair(b) {
     d = { id, name: str(b.name, 30).trim() || '새 기기', secretHash: crypto.createHash('sha256').update(secret).digest('hex'), approved: false, at: now }; S.devices.push(d);
     pushFeed({ kind: 'system', text: `📱 새 기기 "${d.name} · ${id.slice(0, 4)}" 가 연결을 요청했어요. 허용하려면 화면 위의 버튼을 누르세요.` }); save(); broadcast();
   }
+  // 같은 사무실 아이디를 아는 기기는 '허용'을 누르지 않아도 바로 들어온다 (아이디가 곧 열쇠). 틀린 아이디를 계속 넣어 보는 것은 막는다
+  if (!d.approved && b.oid != null && S.settings.officeId) {
+    if (now - oidWin.at > 10 * 60000) oidWin = { at: now, bad: 0 };
+    if (oidWin.bad < 30 && TUN.cleanId(str(b.oid, 40)) === S.settings.officeId) { d.approved = true; d.token = crypto.randomBytes(32).toString('hex'); pushFeed({ kind: 'system', text: `📱 "${d.name} · ${id.slice(0, 4)}" 가 사무실 아이디로 연결됐어요.` }); save(); broadcast(); }
+    else oidWin.bad++;
+  }
   if (d.approved) return { token: d.token };
-  return { pending: true, tag: id.slice(0, 4) };
+  return { pending: true, tag: id.slice(0, 4), needId: !!S.settings.officeId };
 }
 // ───────────────────────── HTTP ─────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
