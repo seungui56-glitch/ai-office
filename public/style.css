@@ -181,3 +181,13 @@ dialog { border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(16, 24
 .team:hover, .team:focus-visible { border-color: var(--pink); }
 #login .card { padding: 32px; border-radius: 16px; }
 h1 { letter-spacing: -.02em; }
+
+/* Claude 연결 카드 */
+.dec.claude .steps{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}
+.dec.claude .steps>div{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);opacity:.55}
+.dec.claude .steps>div.now,.dec.claude .steps>div.done{opacity:1}
+.dec.claude .steps i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--pink2);color:var(--pink);font-style:normal;font-weight:700;font-size:12px;display:grid;place-items:center}
+.dec.claude .steps .done i{background:#e6f6ec;color:#1f9d55}
+.dec.claude .steps span{flex:1;font-weight:600}
+.dec.claude .steps em{font-style:normal;font-size:12px;color:#8a93a6}
+.btn.mini2{font-size:12px;padding:5px 10px}

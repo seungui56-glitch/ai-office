@@ -666,14 +666,62 @@ async function doFinal(a, t) {
   save(); broadcast(); setTimeout(tick, 300);
 }
 
+// ───────────────────────── Claude Code 설치·로그인 (앱 안에서) ─────────────────────────
+// 직원들은 이 PC의 Claude Code 를 불러 일한다. 설치와 Claude 계정 로그인을 화면의 버튼으로 끝낼 수 있게 한다.
+let CL = { installed: false, loggedIn: false, busy: '', error: '', at: 0 }, clPoll = null;
+const credFile = () => { try { return fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), '.credentials.json')); } catch { return false; } };
+function claudeCheck() {
+  return new Promise(ok => {
+    if (process.env.DEMO) { CL = { ...CL, installed: true, loggedIn: true }; return ok(CL); }
+    const cmd = findClaude();
+    const done = (inst, log) => {
+      const ch = CL.installed !== inst || CL.loggedIn !== log; CL = { ...CL, installed: inst, loggedIn: log, at: Date.now() };
+      if (inst && log) { CL.error = ''; if (S.settings.claudeCmd === 'claude' && cmd !== 'claude') S.settings.claudeCmd = cmd;
+        if (S.settings.engine === 'demo' && !S.settings.engineChosen) { S.settings.engine = 'claude'; S.settings.claudeCmd = cmd; save(); refreshReal(); setTimeout(tick, 300); } }
+      if (ch) broadcast(); ok(CL);
+    };
+    if (!cmd) return done(false, false);
+    let p; try { p = spawn(cmd, ['auth', 'status'], { stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32', windowsHide: true }); } catch { return done(true, credFile()); }
+    let out = ''; const tm = setTimeout(() => { try { p.kill(); } catch {} }, 15000);
+    p.stdout.on('data', d => out += d); p.on('error', () => { clearTimeout(tm); done(true, credFile()); });
+    // `claude auth status`: 로그인돼 있으면 종료 코드 0. 이 명령이 없는 예전 버전(출력 없음)은 로그인 파일이 있는지로 본다
+    p.on('close', code => { clearTimeout(tm); let method = ''; try { method = JSON.parse(out).authMethod || ''; } catch {} done(true, code === 0 ? method !== 'none' : out.trim() ? false : credFile()); });
+  });
+}
+function claudeInstall() {
+  if (CL.busy) return; CL = { ...CL, busy: 'install', error: '' }; broadcast();
+  const w = process.platform === 'win32'; let p, out = '';
+  const fail = msg => { CL = { ...CL, busy: '', error: msg }; broadcast(); };
+  try { p = w ? spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawn('bash', ['-c', 'curl -fsSL https://claude.ai/install.sh | bash'], { stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { return fail('설치를 시작하지 못했어요: ' + e.message); }
+  const tm = setTimeout(() => { try { p.kill(); } catch {} }, 10 * 60000);
+  p.stdout.on('data', d => out = (out + d).slice(-600)); p.stderr.on('data', d => out = (out + d).slice(-600));
+  p.on('error', e => { clearTimeout(tm); fail('설치를 시작하지 못했어요: ' + e.message); });
+  p.on('close', async () => { clearTimeout(tm); CL.busy = ''; await claudeCheck(); if (!CL.installed) CL.error = '설치하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요. ' + out.replace(/\s+/g, ' ').trim().slice(-200); broadcast(); });
+}
+function claudeLogin() {
+  const cmd = findClaude(); if (!cmd || CL.busy === 'install') return;
+  try {
+    if (process.platform === 'win32') spawn('cmd.exe', ['/c', 'start', '"Claude 로그인"', 'cmd', '/k', cmd + ' auth login'], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+    else if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${cmd.replace(/"/g, '\\"')} auth login"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+    else spawn('x-terminal-emulator', ['-e', cmd, 'auth', 'login'], { detached: true, stdio: 'ignore' }).on('error', () => { CL = { ...CL, busy: '', error: '터미널을 열지 못했어요. 터미널에서 직접 claude auth login 을 실행해 주세요.' }; broadcast(); }).unref();
+  } catch (e) { CL = { ...CL, error: '로그인 창을 열지 못했어요: ' + e.message }; return broadcast(); }
+  CL = { ...CL, busy: 'login', error: '' }; broadcast();
+  clearInterval(clPoll); let n = 0; clPoll = setInterval(async () => { await claudeCheck(); if (CL.loggedIn || ++n > 200) { clearInterval(clPoll); if (CL.busy === 'login') { CL.busy = ''; broadcast(); } } }, 3000); // 로그인이 끝났는지 3초마다 확인 (최대 10분)
+}
+// 이 PC 화면에서 누른 것만 받는다 (설치·로그인 창은 이 PC에 뜨므로)
+const isLocalReq = req => !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'] && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '') && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+
 // ───────────────────────── 자동 업데이트 ─────────────────────────
 let upd = { status: 'idle', latest: '', error: '', at: 0, pending: false };
 async function checkUpdate(manual) {
-  if (!S.settings.updateRepo) { upd = { ...upd, status: 'off', error: '' }; return upd; }
   if (upd.status === 'checking') return upd;
   upd = { ...upd, status: 'checking' }; broadcast();
-  const r = await UPD.check({ repo: S.settings.updateRepo, branch: S.settings.updateBranch || 'main', current: VERSION, dataDir: DATA });
+  const r = await UPD.check({ repo: S.settings.updateRepo || UPD.DEFAULT_REPO, branch: S.settings.updateBranch || 'main', current: VERSION, dataDir: DATA });
   upd = { status: r.status, latest: r.latest || '', error: r.error || '', at: Date.now(), pending: r.status === 'downloaded' };
+  // 방금 이 버전을 적용하려고 다시 시작했는데도 여전히 옛 버전이면, 또 다시 시작하지 않는다 (끝없는 재시작 방지)
+  if (upd.pending && process.env.AIO_UPDATED === r.latest) upd = { ...upd, pending: false, status: 'error', error: '새 버전 ' + r.latest + ' 적용에 실패했어요. 프로그램을 완전히 종료했다가 다시 켜 보세요.' };
   if (upd.pending && !upd.told) { upd.told = true; pushFeed({ kind: 'system', text: `⬆️ 새 버전 ${r.latest} 을(를) 내려받았어요. 진행 중인 업무가 끝나면 자동으로 다시 시작합니다.` }); }
   broadcast(); if (upd.pending && (manual || S.settings.autoUpdate)) setTimeout(applyUpdate, 1500);
   return upd;
@@ -683,6 +731,7 @@ function applyUpdate() {
   if (!upd.pending || running.size) return false;
   upd.pending = false; saveSync();
   pushFeed({ kind: 'system', text: '🔄 업데이트 적용을 위해 다시 시작합니다…' }); saveSync();
+  process.env.AIO_UPDATED = upd.latest;
   setTimeout(() => { delete process.env.AI_OFFICE_OVERLAY; /* 다시 시작한 프로세스가 물려받으면 예전 껍데기가 새 버전을 건너뛴다 */ if (process.listenerCount('ai-office-restart')) process.emit('ai-office-restart'); else { if (awakeProc) try { awakeProc.kill(); } catch {} process.exit(75); } }, 800);
   return true;
 }
@@ -811,7 +860,7 @@ function view() {
     }),
     tasks: S.tasks.map(t => { const { reports, desc, ...rest } = t; const last = reports && reports[reports.length - 1]; return { ...rest, desc: (desc || '').slice(0, 300), reportCount: reports ? reports.length : 0, lastReport: last ? { ...last, text: last.text.slice(0, 200) } : null }; }),
     feed: S.feed.slice(-80).map(f => ({ ...f, text: f.text.slice(0, 500) })),
-    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), id: S.settings.officeId || '', idError },
+    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), id: S.settings.officeId || '', idError }, claude: CL,
     devices: S.devices.map(d => ({ id: d.id, name: d.name, approved: !!d.approved, at: d.at, seen: d.seen || 0 })),
     companies: S.companies.map(c => { const tm = team(c.id); return { ...c, pct: Math.round(compShare(c) * 1000) / 10, used: tm.reduce((s, a) => s + usedOf(a), 0), budget: tm.reduce((s, a) => s + budgetOf(a), 0), agents: tm.length,
       open: S.tasks.filter(t => t.companyId === c.id && t.status !== 'done').length, working: tm.filter(a => running.has(a.id)).length, asks: S.decisions.filter(d => d.companyId === c.id).length }; }), version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
@@ -1008,6 +1057,13 @@ async function api(req, res, url) {
     if (s.usageMode !== prevMode) { for (const a of S.agents) a.used = 0; S.realWin = 0; }
     save(); broadcast(); refreshReal(); setTimeout(tick, 200); return json(res, 200, { ok: true });
   }
+  if (p === '/api/claude' && m === 'POST') {
+    const b = await readBody(req);
+    if (b.action === 'check') { await claudeCheck(); return json(res, 200, { ok: true, ...CL }); }
+    if (!isLocalReq(req)) return json(res, 403, { error: '사무실이 있는 PC 화면에서 눌러 주세요.' });
+    if (b.action === 'install') claudeInstall(); else if (b.action === 'login') claudeLogin(); else return json(res, 400, { error: '알 수 없는 요청' });
+    return json(res, 200, { ok: true });
+  }
   if (p === '/api/update' && m === 'POST') { const r = await checkUpdate(true); return json(res, 200, { ok: true, ...r, version: VERSION }); }
   if (p === '/api/reset-usage' && m === 'POST') { // 수동 초기화
     for (const a of S.agents) a.used = 0; S.limitUntil = 0; S.limitWhy = '';
@@ -1037,7 +1093,7 @@ server.listen(PORT, HOST, () => {
   console.log(`   비밀번호:   ${process.env.OFFICE_PASSWORD ? '(환경변수 OFFICE_PASSWORD)' : PASSWORD + '  (data/password.txt)'}\n`);
   try { fs.rmSync(path.join(DATA, 'app.booting'), { force: true }); } catch {} // 새 버전이 무사히 시작됨
   console.log(`   버전:       ${VERSION}${process.env.AI_OFFICE_OVERLAY ? ' (자동 업데이트로 받은 버전)' : ''}`);
-  startTelegram(); startTunnel(); refreshReal(); tick(); setTimeout(() => { if (S.settings.autoUpdate) checkUpdate(); }, 8000);
+  startTelegram(); startTunnel(); refreshReal(); tick(); claudeCheck(); setInterval(claudeCheck, 5 * 60000); setTimeout(() => { if (S.settings.autoUpdate) checkUpdate(); }, 8000);
 });
 function shutdown() {
   for (const rec of new Set(running.values())) { rec.deleted = true; rec.kill(); if (rec.task.status === 'running') { rec.task.status = 'todo'; rec.task.note = '서버 종료 — 다음 실행 때 이어서 진행'; } rec.task.reviewing = null; }

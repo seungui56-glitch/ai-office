@@ -209,13 +209,19 @@ function renderDevReq() {
   // 본사 화면(이 PC)에서 아직 아이디를 안 정했으면 맨 위에 바로 정할 수 있게 보여 준다
   // 아이디는 처음 화면에서 이미 정했으므로 여기서는 문제가 있을 때만 알린다
   const host = ['localhost', '127.0.0.1'].includes(location.hostname), bad = host && sid && n.error ? n.error : '';
-  const key = list.map(d => d.id).join() + '|' + bad;
+  // Claude 연결: 설치 → 로그인 두 단계를 버튼으로. 다 되면 사라진다
+  const cl = full.claude || { installed: true, loggedIn: true }, clBox = cl.installed && cl.loggedIn ? '' : `<div class="dec claude"><b>🤖 Claude 연결하기</b><div class="q">직원들이 실제로 일하려면 이 PC에 Claude Code 를 설치하고 Claude 계정으로 로그인해야 해요. 버튼 두 번이면 끝나요.</div>
+    <div class="steps"><div class="${cl.installed ? 'done' : 'now'}"><i>${cl.installed ? '✓' : '1'}</i><span>Claude Code 설치</span>${cl.installed ? '<em>완료</em>' : !host ? '<em>본사 PC에서</em>' : cl.busy === 'install' ? '<em>설치하는 중… (1~3분)</em>' : '<button class="btn primary" data-cl="install">설치하기</button>'}</div>
+    <div class="${cl.installed ? 'now' : ''}"><i>2</i><span>Claude 계정 로그인</span>${!cl.installed ? '<em>설치 후</em>' : !host ? '<em>본사 PC에서</em>' : cl.busy === 'login' ? '<em>열린 창과 브라우저에서 로그인하세요…</em><button class="btn" data-cl="login">창 다시 열기</button>' : '<button class="btn primary" data-cl="login">로그인하기</button>'}</div></div>
+    ${cl.error ? `<div class="okline bad">⚠️ ${esc(cl.error)}</div>` : ''}${cl.installed && host ? '<div class="row"><button class="btn mini2" data-cl="check">이미 로그인했어요 · 다시 확인</button></div>' : ''}</div>`;
+  const key = list.map(d => d.id).join() + '|' + bad + '|' + clBox;
   if (box._k === key) return; if (box._k !== undefined && list.some(d => !box._k.includes(d.id))) chime('ask'); box._k = key;
   const idBox = bad ? `<div class="dec"><b>⚠️ 다른 기기 연결에 문제가 있어요</b><div class="q">${esc(bad)}</div></div>` : '';
-  box.innerHTML = idBox + list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
+  box.innerHTML = clBox + idBox + list.map(d => `<div class="dec"><b>📱 새 기기가 연결을 요청했어요</b><div class="q">${esc(d.name)} · ${esc(d.id.slice(0, 4))}\n내 기기가 맞을 때만 허용하세요. 그 기기 화면에도 같은 번호가 보입니다.</div><div class="row"><button class="btn primary" data-dev="${d.id}" data-act="approve">허용</button><button class="btn" data-dev="${d.id}" data-act="reject">거절</button></div></div>`).join('');
 }
 $('#devreq').addEventListener('click', async e => {
   const b = e.target.closest('[data-dev]'); if (b) return api('POST', '/api/devices/' + b.dataset.dev, { action: b.dataset.act });
+  const c = e.target.closest('[data-cl]'); if (c) { c.disabled = true; const r = await api('POST', '/api/claude', { action: c.dataset.cl }); if (c.dataset.cl === 'check') toast(r.loggedIn ? '✅ Claude 연결 완료' : r.installed ? '아직 로그인되지 않았어요' : 'Claude Code 가 아직 설치되지 않았어요'); else if (r && r.error) toast(r.error); c.disabled = false; return; }
   if (e.target.dataset.idhide) { store.set('idHide', '1'); toast('설정 탭의 "아이디로 기기 연동"에서 언제든 정할 수 있어요'); renderDevReq(); }
   if (e.target.dataset.idok) { store.set('idOk', e.target.dataset.idok); renderDevReq(); }
 });
@@ -309,7 +315,8 @@ function renderSettings() {
     <input type="hidden" name="dailyBudget" value="${s.dailyBudget}">
     <label>하루가 바뀌는 시각 (할 일 넘기기 · 일일 요약)</label><input name="resetTime" type="time" value="${esc(s.resetTime.padStart(5, '0'))}">
     <div class="sgrp">🧑‍💻 일하는 방식</div>
-    <label>작업 엔진</label><select name="engine"><option value="claude">Claude Code (실제 작업)</option><option value="demo">연습용 (가짜 작업 — Claude Code가 없을 때)</option></select>
+    <input type="hidden" name="engine">
+    <label>Claude 계정</label>${(c => `<div class="okline${c.installed && c.loggedIn ? '' : ' bad'}">${c.installed && c.loggedIn ? '✅ 연결됨 — 직원들이 이 PC의 Claude 로 일해요' : !c.installed ? '⚠️ Claude Code 가 설치되지 않았어요 — 사무실 화면 위의 "Claude 연결하기"에서 설치하세요' : '⚠️ 로그인이 필요해요'} ${c.installed && ['localhost', '127.0.0.1'].includes(location.hostname) ? `<button type="button" class="mini" id="clRelogin">${c.loggedIn ? '다른 계정으로 로그인' : '로그인하기'}</button>` : ''}</div>`)(full.claude || { installed: true, loggedIn: true })}
     <label>Claude 권한 모드</label><select name="permissionMode"><option value="acceptEdits">파일 수정 자동 허용 (권장)</option><option value="bypassPermissions">모든 권한 허용 (명령 실행 포함 · 주의)</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoReview" ${s.autoReview ? 'checked' : ''}>완료 전에 다른 직원이 검토 (직원 2명 이상일 때)</label>
     <label>작업 폴더가 git 저장소일 때</label><select name="gitMode"><option value="merge">별도 공간에서 작업 후 자동 병합 (권장)</option><option value="branch">별도 브랜치에만 남기기 (내가 직접 병합)</option><option value="off">폴더에서 바로 작업</option></select>
@@ -322,9 +329,8 @@ function renderSettings() {
     ${s.officeId ? `<div class="okline${n0.status === 'error' || n0.error ? ' bad' : ''}"><b>${esc(s.officeId)}</b> — ${n0.status === 'on' && !n0.error ? '✅ 다른 기기에서 이 아이디로 들어올 수 있어요' : n0.error ? '⚠️ ' + esc(n0.error) : '⏳ 연결하는 중…'}</div>` : `<input name="officeId" placeholder="아이디를 정하면 다른 PC·휴대폰에서 들어올 수 있어요 (6자 이상)" autocomplete="off" spellcheck="false">${n0.idError ? `<div class="okline bad">⚠️ ${esc(n0.idError)}</div>` : ''}`}
     ${(full.devices || []).filter(d => d.approved).length ? `<div class="devlist">${full.devices.filter(d => d.approved).map(d => `<div>📱 ${esc(d.name)} · ${esc(d.id.slice(0, 4))} <span class="mute">${d.seen ? '최근 접속 ' + new Date(d.seen).toLocaleDateString('ko-KR') : ''}</span><button type="button" class="mini" data-undev="${d.id}">연결 끊기</button></div>`).join('')}</div>` : ''}
     <div class="sgrp">⬆️ 자동 업데이트 <span class="mute">현재 버전 ${esc(state.version || '')}</span></div>
-    <label>업데이트를 받아올 GitHub 저장소 (아이디/저장소이름)</label><input name="updateRepo" placeholder="예: 내아이디/ai-office" value="${esc(s.updateRepo || '')}" autocomplete="off">
-    ${s.updateRepo ? (u2 => u2.status === 'error' ? `<div class="okline bad">⚠️ ${esc(u2.error)}</div>` : u2.pending || u2.status === 'downloaded' ? `<div class="okline">⬆️ 새 버전 ${esc(u2.latest)} 받음 — 업무가 끝나면 자동으로 다시 시작해 적용해요.</div>` : u2.status === 'latest' ? `<div class="okline">✅ 최신 버전이에요 (${hm(u2.at)} 확인)</div>` : '')(state.update || {}) : '<div class="mute">저장소를 적으면 새 버전을 자동으로 받아 적용합니다.</div>'}
-    <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoUpdate" ${s.autoUpdate ? 'checked' : ''}>새 버전이 나오면 자동으로 받아 적용 (6시간마다 확인, 일하는 중에는 끝날 때까지 기다림)</label>
+    ${(u2 => u2.status === 'error' ? `<div class="okline bad">⚠️ ${esc(u2.error)}</div>` : u2.pending || u2.status === 'downloaded' ? `<div class="okline">⬆️ 새 버전 ${esc(u2.latest)} 받음 — 업무가 끝나면 자동으로 다시 시작해 적용해요.</div>` : u2.status === 'latest' ? `<div class="okline">✅ 최신 버전이에요 (${hm(u2.at)} 확인)</div>` : '<div class="mute">새 버전이 나오면 인터넷으로 자동으로 받아 적용합니다. 파일을 다시 내려받을 필요가 없어요.</div>')(state.update || {})}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoUpdate" ${s.autoUpdate ? 'checked' : ''}>자동 업데이트 (일하는 중에는 끝날 때까지 기다림)</label>
     <div class="sgrp">🔔 알림</div>
     <label class="chk"><input type="checkbox" name="sound" ${store.get('sound') === '0' ? '' : 'checked'}>완료·질문 알림음 (이 기기)</label>
     <label>알림 주소 (선택 · ntfy 등, 완료/중단 시 POST)</label><input name="notifyUrl" placeholder="https://ntfy.sh/내-비밀-토픽" value="${esc(s.notifyUrl)}">
@@ -342,6 +348,7 @@ $('#settings').onclick = async e => {
   if (e.target.id === 'resetUsage' && confirm('사용량을 0으로 되돌리고 중단된 업무를 다시 진행할까요?')) { await api('POST', '/api/reset-usage'); toast('초기화했어요'); }
   if (e.target.id === 'tgClear' && confirm('텔레그램 연결을 해제할까요?')) { await api('PATCH', '/api/settings', { telegramClear: true }); settingsDrawn = false; toast('해제했어요'); }
   if (e.target.id === 'reTeam') openOnboard();
+  if (e.target.id === 'clRelogin') { await api('POST', '/api/claude', { action: 'login' }); toast('로그인 창을 열었어요'); return; }
   if (e.target.id === 'updNow') { toast('확인 중…'); const r = await api('POST', '/api/update'); settingsDrawn = false; toast(r.status === 'latest' ? '이미 최신 버전이에요 (' + r.version + ')' : r.status === 'downloaded' ? '새 버전 ' + r.latest + ' 을 받았어요. 곧 다시 시작합니다.' : r.status === 'off' ? '먼저 업데이트 저장소를 입력하고 저장하세요.' : '확인 실패: ' + (r.error || '')); }
   if (e.target.dataset && e.target.dataset.undev) { if (confirm('이 기기의 연결을 끊을까요?')) { await api('DELETE', '/api/devices/' + e.target.dataset.undev); settingsDrawn = false; } return; }
   if (e.target.dataset && e.target.dataset.copy) { try { navigator.clipboard.writeText(e.target.dataset.copy); toast('복사했어요'); } catch { toast(e.target.dataset.copy); } return; }

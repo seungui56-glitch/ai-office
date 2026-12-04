@@ -1,14 +1,14 @@
 {
- "version": "3.7.0",
+ "version": "3.8.0",
  "files": [
   {
    "p": "server.js",
-   "h": "6b09cb157ecd28ae17f527fd86ae9cbd2681ae7044017b1702eb5032b45e3620",
-   "n": 90473
+   "h": "ab6fd40ca3e0c97ed92dc0245103401574b847ec6345cfd7fbcb676c549454d1",
+   "n": 96355
   },
   {
    "p": "package.json",
-   "h": "f2200a7241df4cc40bffa10b696b26e290764af6415da9d610f854c4d500b768",
+   "h": "fd58467bc52abb62a5d46348bb154fceb86947e937ab5ffef534031d7b2b6ad3",
    "n": 765
   },
   {
@@ -43,8 +43,8 @@
   },
   {
    "p": "lib/updater.js",
-   "h": "d7a4125b8ea93f4cc39526bda9bc819367fb1bec4d3502d41a641333c4ca971b",
-   "n": 3610
+   "h": "8114c73042720ed916a6ac0d6f29f186039221fc8b1c4aaee8921ac427e937aa",
+   "n": 3760
   },
   {
    "p": "lib/usage.js",
@@ -53,8 +53,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "c6b183af170a3f32eee92ef3ed6d0ecbdf45188e4082f8dfebb53305572369b1",
-   "n": 51801
+   "h": "69c9a5bc8e1ec4438f796b31adee6b45ba9b8ac3d9095acbfcb1785b20f1615a",
+   "n": 54030
   },
   {
    "p": "public/fonts/Pretendard-LICENSE.txt",
@@ -93,8 +93,8 @@
   },
   {
    "p": "public/style.css",
-   "h": "0758e7115494ea142931263c56e4e610a71a7ce9c3e20007d676fad447f701ea",
-   "n": 17851
+   "h": "865fd9f244556f4206ab36f518741a32a69b131dbbd02c4f7a010fbb42b24c5e",
+   "n": 18612
   },
   {
    "p": "public/sw.js",
@@ -113,13 +113,38 @@
   },
   {
    "p": "scripts/make-update.js",
-   "h": "031903f239ddde4312a602a3b2ba704bc1f49aa4f8fb5f3c85d2e788207ac1f2",
-   "n": 897
+   "h": "6aea2ace515c89fbbc82eb276d01f2d7fa32b2a249ace14d967ee031e35b7bf6",
+   "n": 917
   },
   {
    "p": "scripts/windows-setup.ps1",
    "h": "43b4a998b897adc8155031a00c9a5ac8f1efa83ddfbeac807816096bbd79bdce",
    "n": 2351
+  },
+  {
+   "p": "desktop/connect.html",
+   "h": "f7fe1d62cd9ca0ae0b6b8dcfe069104dd95732758ebfc8e1849a2594d4847593",
+   "n": 3647
+  },
+  {
+   "p": "desktop/icon-256.png",
+   "h": "f10f7c5ccbe1610642b54df11eae5de8af4c6eae2463445069bececd27a53c12",
+   "n": 3178
+  },
+  {
+   "p": "desktop/icon.ico",
+   "h": "f629891544952667240abc37d1d195521f846da8e0fa06cc0d708e566133049d",
+   "n": 3200
+  },
+  {
+   "p": "desktop/main.js",
+   "h": "7be36c1edadca67204bb711246b170450689ccee576fce759503682a083ed620",
+   "n": 16304
+  },
+  {
+   "p": "desktop/preload.js",
+   "h": "4381c092b25cd519493c89014df7103f89d117de4a2bff1de1d106504b7da655",
+   "n": 354
   }
  ]
 }

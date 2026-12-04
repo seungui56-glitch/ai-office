@@ -13,7 +13,26 @@ const ROOT = path.join(__dirname, '..');
 const DATA = process.env.DATA_DIR || (process.env.PORTABLE_EXECUTABLE_DIR
   ? path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'AI-Office-data')
   : path.join(app.getPath('userData'), 'data'));
+// 이 껍데기(창·메뉴·첫 화면)도 온라인 업데이트 대상이다: 내려받아 둔 더 새 버전(DATA/app)이 온전하면 그쪽의 main.js 에게 넘긴다.
+// 지난번에 켜다 실패했으면(app.booting 이 남아 있음) 버리고 내장 버전으로 돈다.
+if (!global.__aiShell) {
+  global.__aiShell = 1;
+  const over = path.join(DATA, 'app'), flag = path.join(DATA, 'app.booting');
+  try {
+    if (fs.existsSync(flag)) { fs.rmSync(over, { recursive: true, force: true }); fs.rmSync(flag, { force: true }); }
+    else if (fs.existsSync(path.join(over, 'desktop', 'main.js'))) {
+      const U0 = require(path.join(ROOT, 'lib', 'updater.js')), v = U0.verify(over);
+      if (v && U0.cmp(v, require(path.join(ROOT, 'package.json')).version) > 0) {
+        global.__aiOfficeOverlay = v; process.env.AI_OFFICE_OVERLAY = v; fs.writeFileSync(flag, v);
+        setTimeout(() => { try { fs.rmSync(flag, { force: true }); } catch {} }, 20000); // 20초 동안 무사하면 성공으로 본다
+        require(path.join(over, 'desktop', 'main.js')); return;
+      }
+    }
+  } catch {}
+  delete process.env.AI_OFFICE_OVERLAY;
+}
 const ICON = path.join(ROOT, 'public', 'icon-192.png');
+const UPD = require(path.join(ROOT, 'lib', 'updater.js')), VER = require(path.join(ROOT, 'package.json')).version;
 let win = null, tray = null, quitting = false, serverOn = false;
 // 연결 방식: host = 이 PC가 본사(서버 실행), remote = 다른 PC의 사무실에 접속만 한다
 const MODE_FILE = path.join(DATA, 'mode.json');
@@ -46,6 +65,9 @@ async function boot() {
   const fromOffice = e => mode && mode.mode === 'remote' && mode.url && String(e.senderFrame && e.senderFrame.url || '').startsWith(mode.url);
   ipcMain.on('office-token', (e, t) => { if (fromOffice(e) && /^[0-9a-f]{64}$/.test(String(t)) && mode.token !== t) { mode.token = t; writeMode(mode); } });
   ipcMain.on('office-lost', e => { if (fromOffice(e) && mode.code) loadOffice(true); });
+  // 본사가 아닌 기기(서버를 돌리지 않음)는 껍데기가 직접 새 버전을 확인한다
+  const selfUpdate = async () => { if (serverOn) return; try { const r = await UPD.check({ repo: UPD.DEFAULT_REPO, current: VER, dataDir: DATA }); if (r.status === 'downloaded' && process.env.AIO_UPDATED !== r.latest) { process.env.AIO_UPDATED = r.latest; restart(); } } catch {} };
+  if (!process.env.AIO_NO_SELFUPDATE) { setTimeout(selfUpdate, 6000); setInterval(selfUpdate, 6 * 3600e3); }
   buildMenus();
   if (!mode) return showChooser();
   if (mode.mode === 'host' && !(await startServer())) return;
@@ -101,7 +123,7 @@ function buildMenus() {
     { label: '데이터 폴더 열기', click: () => shell.openPath(DATA) },
     { label: '새로고침', click: () => win && win.webContents.reload() },
     { type: 'separator' },
-    { label: '버전 ' + (process.env.AI_OFFICE_OVERLAY || require(path.join(ROOT, 'package.json')).version), enabled: false },
+    { label: '버전 ' + VER, enabled: false },
     { label: host ? '완전히 종료 (작업 중단)' : '종료', click: () => { quitting = true; app.quit(); } },
   ];
   if (!tray) { tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.on('click', show); }
