@@ -320,7 +320,7 @@ function renderSettings() {
     <div class="sgrp">🧑‍💻 일하는 방식</div>
     <input type="hidden" name="engine">
     <label>Claude 계정</label>${(c => `<div class="okline${c.installed && c.loggedIn ? '' : ' bad'}">${c.installed && c.loggedIn ? '✅ 연결됨 — 직원들이 이 PC의 Claude 로 일해요' : !c.installed ? '⚠️ Claude Code 가 설치되지 않았어요 — 사무실 화면 위의 "Claude 연결하기"에서 설치하세요' : '⚠️ 로그인이 필요해요'} ${c.installed && ['localhost', '127.0.0.1'].includes(location.hostname) ? `<button type="button" class="mini" id="clRelogin">${c.loggedIn ? '다른 계정으로 로그인' : '로그인하기'}</button>` : ''}</div>`)(full.claude || { installed: true, loggedIn: true })}
-    <label>Claude 권한 모드</label><select name="permissionMode"><option value="acceptEdits">파일 수정 자동 허용 (권장)</option><option value="bypassPermissions">모든 권한 허용 (명령 실행 포함 · 주의)</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
+    <label>작업 권한</label><select name="permissionMode"><option value="bypassPermissions">허용을 묻지 않고 바로 작업 (모든 권한)</option><option value="acceptEdits">파일 수정만 자동 허용</option><option value="default">기본 (허용 목록만)</option><option value="plan">계획만 세우기</option></select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" name="autoReview" ${s.autoReview ? 'checked' : ''}>완료 전에 다른 직원이 검토 (직원 2명 이상일 때)</label>
     <label>작업 폴더가 git 저장소일 때</label><select name="gitMode"><option value="merge">별도 공간에서 작업 후 자동 병합 (권장)</option><option value="branch">별도 브랜치에만 남기기 (내가 직접 병합)</option><option value="off">폴더에서 바로 작업</option></select>
     <div class="sgrp">📱 텔레그램으로 지시·보고</div>
@@ -445,6 +445,7 @@ function editAgent(a) {
     ${a.skillNote ? `<div class="mute">${esc(a.skillNote)}</div>` : ''}<button type="button" class="btn sm" id="aLearn" style="margin-top:6px">🔄 위 설명으로 GitHub에서 다시 찾기</button>`
     : `<label class="chk" style="margin-top:6px"><input type="checkbox" name="learn" checked>GitHub 공개 에이전트 모음에서 관련 기능을 찾아 자동으로 저장</label>`}
     <label>일일 사용량 배분 (비율 · 예: A 70, B 30)</label><input name="share" type="number" min="0" max="1000" value="${a ? a.share : 20}">
+    ${(full.workers || []).length ? `<label>일하는 컴퓨터</label><select name="device"><option value="">본사 PC</option>${full.workers.map(w => `<option value="${w.id}" ${a && a.device === w.id ? 'selected' : ''}>${esc(w.name)}${!w.online ? ' (꺼져 있음)' : !w.claude ? ' (Claude 미설치)' : ''}</option>`).join('')}</select>` : ''}
     <label>모델 (선택 · 비우면 기본값)</label><input name="model" maxlength="60" value="${esc(a ? a.model : '')}" placeholder="예: sonnet, opus, haiku">
     <label>무늬</label>${sw('style', Office.STYLES, true)}<label>털 색</label>${sw('hair', Office.HAIR)}
     <div class="actions">${a ? `<button type="button" class="btn danger" id="aDel">퇴사</button><button type="button" class="btn" id="aOff">${a.off ? '복귀시키기' : '휴가 보내기'}</button>` : ''}
@@ -454,7 +455,7 @@ function editAgent(a) {
   paint(); dlg.showModal(); const f = $('#af');
   f.onsubmit = async e => {
     if (e.submitter && e.submitter.value !== 'ok') return; e.preventDefault();
-    const body = { name: f.name.value, role: f.role.value, about: f.about.value, share: +f.share.value, model: f.model.value, look }; if (!a) { body.learn = f.learn.checked; body.companyId = cur; }
+    const body = { name: f.name.value, role: f.role.value, about: f.about.value, share: +f.share.value, model: f.model.value, look }; if (f.device) body.device = f.device.value; if (!a) { body.learn = f.learn.checked; body.companyId = cur; }
     await (a ? api('PATCH', '/api/agents/' + a.id, body) : api('POST', '/api/agents', body)); dlg.close(); if (!a && body.learn) toast('채용했어요. GitHub에서 관련 기능을 가져옵니다 📚');
   };
   if (a) {

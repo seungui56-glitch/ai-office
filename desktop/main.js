@@ -68,6 +68,7 @@ async function boot() {
   // 본사가 아닌 기기(서버를 돌리지 않음)는 껍데기가 직접 새 버전을 확인한다
   const selfUpdate = async () => { if (serverOn) return; try { const r = await UPD.check({ repo: UPD.DEFAULT_REPO, current: VER, dataDir: DATA }); if (r.status === 'downloaded' && process.env.AIO_UPDATED !== r.latest) { process.env.AIO_UPDATED = r.latest; restart(); } } catch {} };
   if (!process.env.AIO_NO_SELFUPDATE) { setTimeout(selfUpdate, 6000); setInterval(selfUpdate, 6 * 3600e3); }
+  workerLoop();
   buildMenus();
   if (!mode) return showChooser();
   if (mode.mode === 'host' && !(await startServer())) return;
@@ -115,11 +116,62 @@ async function choose(v) {
   buildMenus(); loadOffice();
 }
 const restart = () => { quitting = true; delete process.env.AI_OFFICE_OVERLAY; const o = process.env.PORTABLE_EXECUTABLE_FILE ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE } : {}; app.relaunch(o); app.exit(0); };
+// ── 이 PC도 일터로: 다른 PC의 사무실에 접속해 있는 동안, 이 PC에 배치된 직원의 업무를 이 PC의 Claude Code 로 실행한다 ──
+const { spawn } = require('child_process');
+const { findClaude } = require(path.join(ROOT, 'lib', 'claude.js'));
+const wkProcs = new Map(), nap = ms => new Promise(r => setTimeout(r, ms));
+let wkOn = false;
+async function workerLoop() {
+  if (wkOn) return; wkOn = true;
+  const WS = path.join(DATA, 'workspace');
+  const post = (u, b) => fetch(mode.url + u, { method: 'POST', headers: { 'x-token': mode.token, 'content-type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(40000) }).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
+  const run = (j, cmd) => {
+    if (!cmd || !Array.isArray(j.args) || j.args.length > 30 || !j.args.every(a => typeof a === 'string' && a.length < 300)) return post('/api/worker/out', { id: j.id, error: '이 컴퓨터에 Claude Code 가 없어요. 트레이 메뉴에서 "이 PC에 Claude 설치·로그인"을 눌러 주세요.' }).catch(() => {});
+    let p; const sh = /\.cmd"?$/i.test(cmd);
+    try { fs.mkdirSync(WS, { recursive: true }); p = spawn(sh ? cmd : cmd.replace(/^"|"$/g, ''), j.args, { cwd: WS, stdio: ['pipe', 'pipe', 'pipe'], shell: sh, windowsHide: true }); }
+    catch (e) { return post('/api/worker/out', { id: j.id, error: e.message }).catch(() => {}); }
+    wkProcs.set(j.id, p); let out = '', err = '', exit = null, sent = false, busy = false, fails = 0;
+    const flush = async () => { // 출력을 순서대로, 한 번에 20만 자씩 본사로 보낸다
+      if (busy) return; busy = true;
+      while ((out || err || (exit !== null && !sent)) && fails < 15) {
+        const b = { id: j.id, out: out.slice(0, 200000), err: err.slice(0, 20000) }, last = exit !== null && out.length <= 200000 && err.length <= 20000; if (last) b.exit = exit;
+        try { const r = await post('/api/worker/out', b); out = out.slice(b.out.length); err = err.slice(b.err.length); fails = 0; if (last) sent = true; if (r.gone && exit === null) { try { p.kill(); } catch {} } }
+        catch { fails++; await nap(2000); }
+      }
+      busy = false;
+    };
+    p.stdout.on('data', d => { out += d; flush(); }); p.stderr.on('data', d => { err += d; flush(); });
+    p.on('error', e => { wkProcs.delete(j.id); post('/api/worker/out', { id: j.id, error: e.message }).catch(() => {}); });
+    p.on('close', c => { wkProcs.delete(j.id); exit = c == null ? 1 : c; flush(); });
+    p.stdin.on('error', () => {}); p.stdin.end(String(j.prompt || ''));
+  };
+  for (;;) {
+    if (quitting) break;
+    if (!mode || mode.mode !== 'remote' || !mode.url || !mode.token) { await nap(5000); continue; }
+    try {
+      const cmd = findClaude(), r = await post('/api/worker/poll', { claude: !!cmd, name: os.hostname() });
+      for (const k of r.kills || []) { const p = wkProcs.get(k); if (p) try { p.kill(); } catch {} }
+      for (const j of r.jobs || []) run(j, cmd);
+    } catch { await nap(5000); }
+  }
+}
+// 이 PC에 Claude Code 를 설치하고 로그인하는 창을 연다 (없으면 설치부터)
+function localClaudeSetup() {
+  const cmd = findClaude();
+  try {
+    if (process.platform === 'win32') {
+      const f = path.join(DATA, 'claude-setup.cmd');
+      fs.writeFileSync(f, '@echo off\r\nchcp 65001 >nul\r\n' + (cmd ? '' : 'echo Claude Code 설치 중... (1~3분)\r\npowershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"\r\n') + (cmd || '"%USERPROFILE%\\.local\\bin\\claude.exe"') + ' auth login\r\necho.\r\necho 끝났으면 이 창을 닫아도 됩니다.\r\n');
+      spawn('cmd.exe', ['/c', 'start', '"Claude"', 'cmd', '/k', '"' + f + '"'], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+    } else dialog.showMessageBox({ message: '터미널에서 실행하세요', detail: (cmd ? '' : 'curl -fsSL https://claude.ai/install.sh | bash\n') + 'claude auth login' });
+  } catch (e) { dialog.showErrorBox('AI 오피스', '창을 열지 못했어요: ' + e.message); }
+}
 function buildMenus() {
   const host = !!(mode && mode.mode === 'host');
   const items = [
     { label: '사무실 열기', click: show },
     { label: '사무실 아이디 바꾸기…', click: () => showChooser() },
+    ...(host ? [] : [{ label: '이 PC에 Claude 설치·로그인 (이 PC도 일터로 쓰기)', click: localClaudeSetup }]),
     { label: '데이터 폴더 열기', click: () => shell.openPath(DATA) },
     { label: '새로고침', click: () => win && win.webContents.reload() },
     { type: 'separator' },

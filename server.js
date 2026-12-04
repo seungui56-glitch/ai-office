@@ -53,20 +53,12 @@ const loginFails = new Map();
 // ───────────────────────── 상태 ─────────────────────────
 const STATE_FILE = path.join(DATA, 'state.json');
 const uid = () => crypto.randomBytes(4).toString('hex');
-// Claude Code 를 찾는다: PATH 에 없으면(앱을 아이콘으로 켜면 PATH 가 다를 수 있음) 흔한 설치 위치를 직접 본다. 못 찾으면 ''
-const findClaude = () => {
-  if (hasClaude()) return 'claude';
-  const H = require('os').homedir(), w = process.platform === 'win32', A = process.env.APPDATA || path.join(H, 'AppData', 'Roaming');
-  const c = w ? [path.join(H, '.local', 'bin', 'claude.exe'), path.join(A, 'npm', 'claude.cmd'), path.join(H, '.claude', 'local', 'claude.exe')] : [path.join(H, '.local', 'bin', 'claude'), path.join(H, '.claude', 'local', 'claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
-  const f = c.find(x => { try { return fs.existsSync(x); } catch { return false; } });
-  return f ? (w && /\s/.test(f) ? '"' + f + '"' : f) : '';
-};
-const hasClaude = () => { try { return spawnSync(process.platform === 'win32' ? 'where' : 'which', ['claude']).status === 0; } catch { return false; } };
+const { findClaude, hasClaude } = require('./lib/claude');
 
 let S = {
   settings: {
     dailyBudget: 5000000, resetTime: '05:00',
-    engine: process.env.DEMO ? (hasClaude() ? 'claude' : 'demo') : findClaude() ? 'claude' : 'demo', permissionMode: 'acceptEdits', claudeCmd: process.env.DEMO ? 'claude' : findClaude() || 'claude', notifyUrl: '',
+    engine: process.env.DEMO ? (hasClaude() ? 'claude' : 'demo') : findClaude() ? 'claude' : 'demo', permissionMode: 'bypassPermissions', claudeCmd: process.env.DEMO ? 'claude' : findClaude() || 'claude', notifyUrl: '',
     usageMode: 'real',   // estimate: 자체 추정(하루 단위) / real: Claude 실제 사용량(5시간 창) 연동
     realCap: 90, weekCap: 95, // real 모드에서 5시간·주간 사용률이 이 %에 닿으면 멈춤
     autoReview: true,         // 완료 전 다른 직원이 검토
@@ -122,6 +114,8 @@ if (!Array.isArray(S.devices)) S.devices = [];
 // 사용량은 Claude 계정 연동이 기본 (예전 설정은 한 번만 바꿔 준다)
 // 처음 켤 때 Claude Code 를 못 찾아 데모로 잡힌 경우: 직접 고른 게 아니면, 찾는 대로 실제 엔진으로 바꾼다
 if (S.settings.engine === 'demo' && !S.settings.engineChosen && !process.env.DEMO) { const c = findClaude(); if (c) { S.settings.engine = 'claude'; S.settings.claudeCmd = c; } }
+// 허용을 묻지 않고 바로 일하게 (사용자 요청). 설정에서 언제든 되돌릴 수 있다
+if (!S.permAuto) { S.permAuto = true; S.settings.permissionMode = 'bypassPermissions'; }
 if (!S.usageAuto) { S.usageAuto = true; if (S.settings.usageMode !== 'real') { S.settings.usageMode = 'real'; for (const a of S.agents || []) a.used = 0; S.realWin = 0; } }
 if (S.settings.officeCode && !S.settings.officeId) S.settings.officeId = S.settings.officeCode; delete S.settings.officeCode;
 if (process.env.OFFICE_ID_INIT && !S.settings.officeId && TUN.isId(process.env.OFFICE_ID_INIT)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_INIT); S.settings.internet = true; }
@@ -342,6 +336,20 @@ function finishGit(t) {
 }
 function cleanupGit(t) { const w = t.wt; if (!w) return; gitTry(w.top, ['worktree', 'remove', w.path, '--force']); gitTry(w.top, ['branch', '-D', w.branch]); gitTry(w.top, ['worktree', 'prune']); t.wt = null; }
 
+// ───────────────────────── 다른 컴퓨터에서 일하기 ─────────────────────────
+// 사무실에 연결된 다른 PC의 앱이 '일꾼'으로 붙는다. 그 PC에 배치된 직원의 업무는 그 PC의 Claude Code 가 실행하고, 출력만 본사로 흘려보낸다.
+const WK = new Map(); // 기기 id → { last, claude, host, q, kills, wait, procs }
+const wkOf = id => { let w = WK.get(id); if (!w) { w = { last: 0, claude: false, host: '', q: [], kills: [], wait: null, procs: new Map() }; WK.set(id, w); } return w; };
+const wkOnline = id => { const w = WK.get(id); return !!w && Date.now() - w.last < 45000; };
+function wkFlush(w) { if (w.wait && (w.q.length || w.kills.length)) { const r = w.wait; w.wait = null; clearTimeout(r.tm); json(r.res, 200, { jobs: w.q.splice(0), kills: w.kills.splice(0) }); } }
+function remoteSpawn(devId, args, prompt) { // child_process 처럼 보이는 가짜 프로세스: 실제 실행은 그 PC에서
+  const EE = require('events'), p = new EE(), w = wkOf(devId), id = uid();
+  p.stdout = new EE(); p.stderr = new EE(); p.stdin = { on() {}, end() {} };
+  p.kill = () => { if (w.procs.has(id)) { w.kills.push(id); wkFlush(w); } };
+  w.procs.set(id, p); w.q.push({ id, args, prompt }); wkFlush(w); return p;
+}
+setInterval(() => { for (const [id, w] of WK) if (!wkOnline(id) && (w.procs.size || w.q.length)) { w.q = []; for (const [k, p] of w.procs) { w.procs.delete(k); p.emit('error', new Error('그 컴퓨터와 연결이 끊겼어요')); } broadcast(); } }, 20000);
+
 // ───────────────────────── 엔진 (Claude Code / 데모) ─────────────────────────
 const running = new Map(); // agentId -> { task, kind:'work'|'review'|'meeting'|'final', stop(reason), kill(), activity, act, helpers:Map, deleted }
 
@@ -378,7 +386,8 @@ function claudeRun(o) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', o.mode || S.settings.permissionMode || 'acceptEdits'];
     if (o.resume) args.push('--resume', o.resume);
     if (o.a.model && /^[\w.\-\[\]]+$/.test(o.a.model)) args.push('--model', o.a.model);
-    try { p = spawn(S.settings.claudeCmd || 'claude', args, { cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32', windowsHide: true }); }
+    if (o.a.device && !wkOnline(o.a.device)) return resolve({ status: 'error', error: '이 직원이 일하는 컴퓨터가 꺼져 있거나 AI 오피스가 실행 중이 아니에요. 그 컴퓨터에서 AI 오피스를 켜 주세요.' });
+    try { p = o.a.device ? remoteSpawn(o.a.device, args, o.prompt) : spawn(S.settings.claudeCmd || 'claude', args, { cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32', windowsHide: true }); }
     catch (e) { return resolve({ status: 'error', error: 'Claude 실행 실패: ' + e.message }); }
     let buf = '', err = '', final = '', gotResult = false, fail = '', limitText = '', rlReset = 0, sid = o.resume || null;
     const texts = [], seen = new Map();
@@ -461,7 +470,7 @@ function demoRun(o) {
   const stop = r => { if (stopped) return; stopped = r; clearInterval(iv); res({ status: 'stopped', reason: r }); };
   return { done, kill: () => stop('user'), stop };
 }
-const engineRun = o => (S.settings.engine === 'claude' ? claudeRun : demoRun)(o);
+const engineRun = o => (S.settings.engine === 'claude' || (o.a && o.a.device && !process.env.DEMO) ? claudeRun : demoRun)(o);
 
 // 실행 기록 등록/해제
 function begin(agents, t, kind, activity) {
@@ -860,7 +869,7 @@ function view() {
     }),
     tasks: S.tasks.map(t => { const { reports, desc, ...rest } = t; const last = reports && reports[reports.length - 1]; return { ...rest, desc: (desc || '').slice(0, 300), reportCount: reports ? reports.length : 0, lastReport: last ? { ...last, text: last.text.slice(0, 200) } : null }; }),
     feed: S.feed.slice(-80).map(f => ({ ...f, text: f.text.slice(0, 500) })),
-    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), id: S.settings.officeId || '', idError }, claude: CL,
+    decisions: S.decisions, onboarded: !!S.onboarded, internet: { ...TUN.status(), id: S.settings.officeId || '', idError }, claude: CL, workers: S.devices.filter(d => d.approved && WK.has(d.id)).map(d => { const w = WK.get(d.id); return { id: d.id, name: w.host || d.name, online: wkOnline(d.id), claude: !!w.claude }; }),
     devices: S.devices.map(d => ({ id: d.id, name: d.name, approved: !!d.approved, at: d.at, seen: d.seen || 0 })),
     companies: S.companies.map(c => { const tm = team(c.id); return { ...c, pct: Math.round(compShare(c) * 1000) / 10, used: tm.reduce((s, a) => s + usedOf(a), 0), budget: tm.reduce((s, a) => s + budgetOf(a), 0), agents: tm.length,
       open: S.tasks.filter(t => t.companyId === c.id && t.status !== 'done').length, working: tm.filter(a => running.has(a.id)).length, asks: S.decisions.filter(d => d.companyId === c.id).length }; }), version: VERSION, update: { status: upd.status, latest: upd.latest, error: upd.error, at: upd.at, pending: upd.pending },
@@ -943,6 +952,24 @@ async function api(req, res, url) {
   const dev = safeEq(tok, TOKEN) ? null : devByToken(tok);
   if (!safeEq(tok, TOKEN) && !dev) return json(res, 401, { error: 'unauthorized' });
   if (dev && Date.now() - (dev.seen || 0) > 600000) { dev.seen = Date.now(); save(); }
+  if (p === '/api/worker/poll' && m === 'POST') { // 일꾼 PC가 할 일을 기다린다 (25초 동안 붙들고 있다가 일이 생기면 바로 답한다)
+    if (!dev) return json(res, 403, { error: '연결된 기기만 가능해요' });
+    const b = await readBody(req), w = wkOf(dev.id), was = wkOnline(dev.id) && w.claude === !!b.claude;
+    w.last = Date.now(); w.claude = !!b.claude; w.host = str(b.name, 30).trim();
+    if (w.wait) { const r = w.wait; w.wait = null; clearTimeout(r.tm); json(r.res, 200, { jobs: [], kills: [] }); }
+    if (!was) broadcast();
+    if (w.q.length || w.kills.length) return json(res, 200, { jobs: w.q.splice(0), kills: w.kills.splice(0) });
+    w.wait = { res, tm: setTimeout(() => { if (w.wait && w.wait.res === res) { w.wait = null; w.last = Date.now(); json(res, 200, { jobs: [], kills: [] }); } }, 25000) };
+    req.on('close', () => { if (w.wait && w.wait.res === res) { clearTimeout(w.wait.tm); w.wait = null; } });
+    return;
+  }
+  if (p === '/api/worker/out' && m === 'POST') {
+    if (!dev) return json(res, 403, { error: '연결된 기기만 가능해요' });
+    const b = await readBody(req), w = wkOf(dev.id), pr = w.procs.get(str(b.id, 40)); w.last = Date.now();
+    if (pr) { if (b.out) pr.stdout.emit('data', String(b.out)); if (b.err) pr.stderr.emit('data', String(b.err));
+      if (b.error) { w.procs.delete(b.id); pr.emit('error', new Error(str(b.error, 200))); } else if (b.exit != null) { w.procs.delete(b.id); pr.emit('close', +b.exit); } }
+    return json(res, 200, { ok: true, gone: !pr });
+  }
   let dm;
   if ((dm = /^\/api\/devices\/([0-9a-f]+)$/.exec(p))) {
     const d = S.devices.find(d => d.id === dm[1]); if (!d) return json(res, 404, { error: '기기를 찾을 수 없습니다.' });
@@ -1015,7 +1042,7 @@ async function api(req, res, url) {
   if (p === '/api/agents' && m === 'POST') {
     const b = await readBody(req), co = compOf(b.companyId);
     if (team(co.id).length >= 8) return json(res, 400, { error: '직원은 회사마다 최대 8명까지입니다.' });
-    const a = { id: uid(), companyId: co.id, name: str(b.name, 20).trim() || '새 직원', role: str(b.role, 60), share: num(b.share, 0, 1000, 0), model: str(b.model, 60).trim(), look: clampLook(b.look), used: 0, about: str(b.about, 500).trim(), skills: [] };
+    const a = { id: uid(), companyId: co.id, name: str(b.name, 20).trim() || '새 직원', role: str(b.role, 60), share: num(b.share, 0, 1000, 0), model: str(b.model, 60).trim(), look: clampLook(b.look), used: 0, about: str(b.about, 500).trim(), skills: [], device: S.devices.some(d => d.approved && d.id === b.device) ? b.device : '' };
     S.agents.push(a); save(); broadcast();
     if (b.learn !== false && (a.role || a.about)) learnSkills(a); // 설명에 맞는 기능을 GitHub에서 자동으로 가져온다
     return json(res, 200, { ok: true, id: a.id });
@@ -1033,6 +1060,7 @@ async function api(req, res, url) {
       if (b.name != null) a.name = str(b.name, 20).trim() || a.name;
       if (b.role != null) a.role = str(b.role, 60);
       if (b.about != null) a.about = str(b.about, 500).trim();
+      if (b.device != null) a.device = S.devices.some(d => d.approved && d.id === b.device) ? b.device : '';
       if (b.share != null) a.share = num(b.share, 0, 1000, a.share);
       if (b.model != null) a.model = str(b.model, 60).trim();
       if (b.look) a.look = clampLook(b.look);

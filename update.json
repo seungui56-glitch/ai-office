@@ -1,14 +1,14 @@
 {
- "version": "3.9.0",
+ "version": "4.0.0",
  "files": [
   {
    "p": "server.js",
-   "h": "03ea5f3b17e9a9f9812e52f94765f5e2ca3d47c9ddaf7024d8289a5fcf887fd2",
-   "n": 97058
+   "h": "ebfb7c0f6623d3498b369bf69f8d9b5b9b17c198442d705a8d8f90d7538ddd4d",
+   "n": 100265
   },
   {
    "p": "package.json",
-   "h": "11ff985ba2d02f4bd34718644686e6064c78a84781c27070e4e0ecd4e3ccfeac",
+   "h": "adeb34b2a6f7c03f0a3157a1f0c9af97f26ad85ebb82c537ff12665ddcf64fb1",
    "n": 765
   },
   {
@@ -25,6 +25,11 @@
    "p": "lib/catalog.json",
    "h": "2f36a41388f076de5bfeac064b382c86c2eb5d49f577b6a6c37af326ac006829",
    "n": 147847
+  },
+  {
+   "p": "lib/claude.js",
+   "h": "2670b705facb2135a3f28ccb104cb06817a42cd57e9f5b51874ffda9cdeb2221",
+   "n": 1200
   },
   {
    "p": "lib/skills.js",
@@ -53,8 +58,8 @@
   },
   {
    "p": "public/app.js",
-   "h": "13ff97f4444d2f710b3c6afae29c10508c6041084027566028de92d105013f7b",
-   "n": 54657
+   "h": "a1cbb5ce963ca66e0b604e854d7dcd0f4bb2067d20aedaa9edfbbfe7f02a519b",
+   "n": 55035
   },
   {
    "p": "public/fonts/Pretendard-LICENSE.txt",
@@ -138,8 +143,8 @@
   },
   {
    "p": "desktop/main.js",
-   "h": "fc93fc732e878f37f7dfda7305bcaeea1b1e0ca0eb6de24e4a14551a5579209f",
-   "n": 16429
+   "h": "eab54780122e749e4ddbe9ab45d3bca2b58f5f73358bbe47d571004a89364cc2",
+   "n": 20678
   },
   {
    "p": "desktop/preload.js",
