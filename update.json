@@ -1,14 +1,14 @@
 {
- "version": "4.0.1",
+ "version": "4.1.0",
  "files": [
   {
    "p": "server.js",
-   "h": "ebfb7c0f6623d3498b369bf69f8d9b5b9b17c198442d705a8d8f90d7538ddd4d",
-   "n": 100265
+   "h": "d308fd71611dce82d107209fc8d76011af338b9ca34424c9f062b279ce6d8754",
+   "n": 100273
   },
   {
    "p": "package.json",
-   "h": "aa90c7b487cace762a15b8ab2c6eb9824fb1343c14f18099f2c26c7f2b6f20ff",
+   "h": "29820aeee54fdd67a05eda9810489bf4c93d2a1360d0ed027acd47e94529b82c",
    "n": 765
   },
   {
@@ -43,8 +43,8 @@
   },
   {
    "p": "lib/tunnel.js",
-   "h": "ead33c77f5a0871180addf32014794b3b15f24f244737de07702286c8fca74de",
-   "n": 9292
+   "h": "e019ecc168dcf0048c8aad686413cee23bc65a6bee43aa4f71882693fa2a3ffb",
+   "n": 12218
   },
   {
    "p": "lib/updater.js",

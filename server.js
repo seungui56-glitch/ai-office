@@ -886,8 +886,8 @@ function broadcast() {
 setInterval(() => { for (const c of clients) c.write('event: ping\ndata: 1\n\n'); }, 25000);
 
 function startTunnel() {
-  if (!S.settings.internet) { TUN.stop(); broadcast(); return; }
-  if (!TUN.isId(S.settings.officeId)) { TUN.stop(); broadcast(); return; }
+  if (!S.settings.internet) { TUN.stop(true); broadcast(); return; }
+  if (!TUN.isId(S.settings.officeId)) { TUN.stop(true); broadcast(); return; }
   TUN.start({ port: PORT, dataDir: DATA, code: S.settings.officeId, onChange: broadcast });
 }
 // 사무실 아이디 정하기: 이미 다른 사무실이 쓰고 있는 아이디면 받지 않는다 (확인은 최선 노력 — 그 사무실이 켜져 있을 때만 알 수 있다)
