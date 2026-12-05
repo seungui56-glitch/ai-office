@@ -1,5 +1,5 @@
 {
- "version": "4.0.0",
+ "version": "4.0.1",
  "files": [
   {
    "p": "server.js",
@@ -8,7 +8,7 @@
   },
   {
    "p": "package.json",
-   "h": "adeb34b2a6f7c03f0a3157a1f0c9af97f26ad85ebb82c537ff12665ddcf64fb1",
+   "h": "aa90c7b487cace762a15b8ab2c6eb9824fb1343c14f18099f2c26c7f2b6f20ff",
    "n": 765
   },
   {
@@ -43,8 +43,8 @@
   },
   {
    "p": "lib/tunnel.js",
-   "h": "82b5d994206358d6788063921bd243b89b9faf7ac6d2d3ae65155b382a771ed5",
-   "n": 7847
+   "h": "ead33c77f5a0871180addf32014794b3b15f24f244737de07702286c8fca74de",
+   "n": 9292
   },
   {
    "p": "lib/updater.js",
@@ -143,8 +143,8 @@
   },
   {
    "p": "desktop/main.js",
-   "h": "eab54780122e749e4ddbe9ab45d3bca2b58f5f73358bbe47d571004a89364cc2",
-   "n": 20678
+   "h": "cc52296ca3b453182a3ab898cae0268a8842cb2e2b00da91fcfcaf7de782ffc6",
+   "n": 21743
   },
   {
    "p": "desktop/preload.js",

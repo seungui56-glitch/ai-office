@@ -60,6 +60,8 @@ async function boot() {
   mode = readMode();
   // 예전 버전부터 쓰던 PC(이미 사무실 데이터가 있음)는 묻지 않고 본사로 둔다
   if (!mode && fs.existsSync(path.join(DATA, 'state.json'))) { mode = { mode: 'host' }; writeMode(mode); }
+  // 이 아이디의 사무실이 원래 이 PC에 있는데 '접속' 방식으로 바뀌어 있으면(자기 자신에게 접속 → 사무실이 꺼짐) 본사로 되돌린다
+  if (mode && mode.mode === 'remote' && mode.code) { try { const st = JSON.parse(fs.readFileSync(path.join(DATA, 'state.json'), 'utf8')); if (st.settings && st.settings.officeId === mode.code) { mode = { mode: 'host' }; writeMode(mode); } } catch {} }
   ipcMain.handle('office-choose', (e, v) => { if (String(e.senderFrame && e.senderFrame.url || '').startsWith('file:')) return choose(v); }); // 선택 화면에서 온 요청만 받는다
   // 접속한 사무실 화면이 알려 주는 것: 로그인 정보(주소가 바뀌어도 다시 묻지 않게), 연결 끊김(코드로 새 주소를 찾아 다시 접속)
   const fromOffice = e => mode && mode.mode === 'remote' && mode.url && String(e.senderFrame && e.senderFrame.url || '').startsWith(mode.url);
@@ -86,8 +88,15 @@ async function startServer() {
 }
 async function choose(v) {
   if (v && v.mode === 'auto' && TUN.isId(v.id)) { // 아이디만 넣으면 알아서: 켜져 있는 사무실이 있으면 연결, 없으면 물어보고 이 PC에서 시작
-    let url = ''; try { url = await TUN.resolve(v.id); } catch (e) { return showChooser('아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + e.message + ')'); }
-    if (url) v = { mode: 'remote', url: v.id };
+    // 이 PC에 이미 사무실(직원·업무 데이터)이 있으면 이 PC가 본사다 — 자기 자신에게 '접속'해서 사무실이 꺼지는 일을 막는다
+    if (serverOn || fs.existsSync(path.join(DATA, 'state.json'))) {
+      let st = null; try { st = JSON.parse(fs.readFileSync(path.join(DATA, 'state.json'), 'utf8')); } catch {}
+      const mineId = st && st.settings && st.settings.officeId || '';
+      if (serverOn && mineId === TUN.cleanId(v.id)) return loadOffice();
+      if (mineId === TUN.cleanId(v.id)) { v = { mode: 'host', id: v.id }; }
+    }
+    let url = ''; if (v.mode === 'auto') { try { url = await TUN.resolve(v.id); } catch (e) { return showChooser('아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + e.message + ')'); } }
+    if (v.mode !== 'auto') {} else if (url) v = { mode: 'remote', url: v.id };
     else {
       const r = process.env.AIO_NO_PROMPT ? { response: 1 } : await dialog.showMessageBox(win, { type: 'question', buttons: ['이 PC에서 새로 시작', '취소'], defaultId: 0, cancelId: 1, message: '아이디 "' + TUN.cleanId(v.id) + '" 로 켜져 있는 사무실이 없어요.', detail: '이 PC에서 새 사무실을 시작할까요?\n\n다른 PC에 이미 사무실이 있다면 "취소"를 누르고, 그 PC에서 AI 오피스를 켠 뒤 다시 시도하세요.' });
       if (r.response !== 0) return showChooser('이 아이디의 사무실을 찾지 못했어요. 사무실이 있는 PC에서 AI 오피스를 켠 뒤 다시 눌러 주세요.');
