@@ -126,6 +126,11 @@ const compShare = c => Math.max(0, +c.share || 0) / (S.companies.reduce((s, x) =
 const team = cid => S.agents.filter(a => a.companyId === cid);
 const shareSum = cid => activeAgents().filter(a => a.companyId === cid).reduce((s, a) => s + Math.max(0, +a.share || 0), 0) || 1;
 const shareOf = a => a.off ? 0 : compShare(compOf(a.companyId)) * Math.max(0, +a.share || 0) / shareSum(a.companyId); // 회사 몫 × 회사 안에서의 직원 몫
+// 중간관리자: 회사마다 한 명. 질문에는 바로 확인해 답하고, 업무는 알맞은 직원에게 배치하고, 완료 보고를 검수한다.
+const mgrOf = cid => S.agents.find(a => a.manager && !a.off && a.companyId === cid);
+const newManager = cid => ({ id: uid(), companyId: cid, name: '관리자', role: '중간관리자', about: '사장님의 질문에 바로 확인해 답하고, 업무를 알맞은 직원에게 배치하고, 직원들의 보고를 검수·감독', manager: true, share: 20, model: '', look: { hair: 3, cloth: 6, style: 3 }, used: 0, skills: [] });
+function ensureManagers() { let n = 0; for (const c of S.companies) if (!c.mgr && team(c.id).length) { c.mgr = true; if (!team(c.id).some(a => a.manager)) { S.agents.push(newManager(c.id)); n++; } } return n; }
+ensureManagers();
 const busyIn = cid => [...running.keys()].some(id => (S.agents.find(a => a.id === id) || {}).companyId === cid);
 const realOn = () => S.settings.usageMode === 'real' && real && real.ok;
 // real 모드: 단위는 "5시간 한도의 %". 계정 전체 사용률을 직원들의 토큰 비율로 나눠 귀속시킨다.
@@ -281,7 +286,7 @@ async function onboard(b) {
   for (const a of team(c.id)) fs.rmSync(skillDir(a), { recursive: true, force: true });
   const share = Math.round(100 / members.length);
   const fresh = members.map(m => ({ id: uid(), companyId: c.id, name: m.name, role: m.role, about: m.about || '', share, model: '', look: m.look, used: 0, skills: [], skillState: 'loading' }));
-  S.agents = [...S.agents.filter(a => a.companyId !== c.id), ...fresh];
+  S.agents = [...S.agents.filter(a => a.companyId !== c.id), ...fresh, newManager(c.id)]; c.mgr = true;
   for (const t of S.tasks) if (t.companyId === c.id && t.status !== 'done') { t.agentId = 'auto'; if (t.status === 'paused' && t.pauseReason === 'budget') t.status = 'todo'; }
   S.onboarded = true;
   pushFeed({ kind: 'system', companyId: c.id, text: `🏢 ${c.name} — "${title}" 팀을 꾸렸어요: ${fresh.map(a => `${a.name}(${a.role})`).join(', ')}. GitHub에서 관련 기능을 가져오는 중…` });
@@ -516,6 +521,7 @@ ${t.desc ? '\n# 상세\n' + t.desc + '\n' : ''}
 # 보고 규칙
 - 의미 있는 단계가 끝날 때마다 "[중간보고] ..." 형식으로 한두 문장의 한국어 진행 보고를 남기세요.
 - 모두 끝나면 "[완료보고]"로 시작하는 요약(한 일, 결과물 위치, 남은 이슈)을 작성하세요.
+- 질문이나 확인 요청에는 "나중에 보고하겠다"고 미루지 마세요. 지금 직접 확인(파일·명령 실행)해서 확인한 사실을 답하세요. 확인하지 못했다면 무엇을 왜 못 했는지 그대로 적으세요.
 - 사람의 결정이 꼭 필요한 일은 추측으로 진행하지 말고, 가능한 부분까지만 한 뒤 마지막에 "[확인필요] 질문 내용"을 적으세요.${rule}${ref ? `
 
 # 역할 참고 자료
@@ -554,6 +560,56 @@ async function doWork(a, t) {
   }
   save(); broadcast(); setTimeout(tick, 300);
 }
+// 관리자 접수: 질문이면 지금 확인해서 답하고, 일이면 알맞은 직원에게 배치한다
+function officeBrief(cid) {
+  const names = id => (S.agents.find(x => x.id === id) || {}).name || '미정';
+  const SK = { working: '업무 중', review: '검토 중', meeting: '회의 중', idle: '대기', sleep: '사용량 소진', off: '휴가' };
+  const who = team(cid).filter(x => !x.manager).map(x => { const r = running.get(x.id); return `- ${x.name} (${x.role || '담당자'})${x.about ? ': ' + x.about : ''} — ${SK[agentStatus(x)]}${r && r.task ? ' "' + r.task.title.slice(0, 60) + '"' : ''}${x.device ? ' · 다른 컴퓨터에서 일함' : ''}`; }).join('\n');
+  const tasks = S.tasks.filter(t => t.companyId === cid && !t.intake).sort((x, y) => y.updatedAt - x.updatedAt).slice(0, 12).map(t => { const last = (t.reports || []).slice(-1)[0];
+    return `- [${ST_KO[t.status] || t.status}] "${t.title.slice(0, 80)}" · 담당 ${names(t.runBy || t.agentId)}${t.note ? ' · ' + t.note.slice(0, 60) : ''}${last ? '\n  마지막 보고: ' + last.text.replace(/\s+/g, ' ').slice(0, 260) : ''}`; }).join('\n');
+  return `# 직원\n${who || '(없음)'}\n\n# 최근 업무\n${tasks || '(없음)'}`;
+}
+async function doManage(a, t) {
+  const rec = begin([a], t, 'work', '📋 지시 확인 중');
+  t.status = 'running'; t.phase = 'intake'; t.runBy = a.id; t.note = ''; t.pauseReason = null; t.updatedAt = Date.now(); t.startedAt = t.startedAt || Date.now(); broadcast();
+  const staff = activeAgents().filter(x => x.companyId === a.companyId && !x.manager);
+  const prompt = `당신은 AI 사무실의 중간관리자 "${a.name}"입니다. 사장님(사용자)이 방금 아래 말을 했습니다. 이 컴퓨터가 사무실의 본사 컴퓨터입니다.
+
+# 사장님의 말
+${t.title}
+${t.desc ? t.desc.slice(0, 3000) + '\n' : ''}
+${officeBrief(a.companyId)}
+
+# 당신이 할 일 — 둘 중 하나
+A. 질문·확인·현황 점검이면: **지금 직접 확인해서 바로 답합니다.** 파일을 읽고 명령을 실행해 사실을 확인하세요. (예: MCP 연동 여부는 \`${S.settings.claudeCmd || 'claude'} mcp list\` 를 실행해 본다. 직원이 일을 제대로 했는지는 위 보고와 결과물을 직접 열어 본다.)
+   - "나중에 보고하겠다", "확인해 보겠다"로 끝내는 것은 금지입니다. 이 답변이 최종 보고입니다.
+   - 확인한 것과 확인하지 못한 것을 구분해 적고, 못 한 것은 이유를 적으세요. 추측을 사실처럼 쓰지 마세요.
+   - 직원이 역할에 맞지 않는 일을 하고 있거나 보고가 부실하면 누구의 어떤 점인지 짚으세요.
+   - 마지막에 "[답변]"으로 시작하는 한국어 답을 쓰세요. 결론부터, 짧게.
+B. 해야 할 일(만들기·고치기·조사 등)이면: 직접 하지 말고 가장 알맞은 직원 한 명에게 맡깁니다. 역할과 지금 하는 일을 보고 고르세요.
+   - 마지막 줄에 정확히 이 형식으로 쓰세요: [배치] 직원이름 | 고른 이유 한 문장
+   - 고를 수 있는 직원: ${staff.map(x => x.name).join(', ') || '(없음 — 이 경우 A처럼 직접 답하세요)'}`;
+  const qlike = /[?？]|했냐|했어|됐어|됐냐|인가|어때|알려/.test(t.title);
+  rec.cur = engineRun({ a, t, cwd: WORKSPACE, prompt, noBudgetStop: true,
+    onTool: c => { rec.activity = t.activity = c.text; rec.act = c.act; broadcast(); },
+    demo: { steps: 1, final: () => qlike || !staff.length ? '[답변] (데모) 지금 확인한 결과입니다. 실제 확인은 엔진을 Claude로 바꾸면 수행됩니다.' : `[배치] ${staff[t.title.length % staff.length].name} | (데모) 역할이 가장 잘 맞아요` } });
+  const r = await rec.cur.done;
+  end(rec); t.activity = '';
+  if (rec.deleted) return;
+  t.updatedAt = Date.now(); t.phase = null;
+  if (handleStop(a, t, r)) { /* 일시 중단됨 */ }
+  else if (r.status === 'error') { t.intake = false; t.status = 'todo'; t.runBy = null; t.note = '관리자가 응답하지 않아 자동 배정'; }
+  else {
+    const all = String(r.text || r.all || '').trim(), m = /\[배치\]\s*([^|\n]+?)\s*(?:\|\s*([^\n]*))?\s*$/m.exec(all), to = m && staff.find(x => x.name === m[1].trim());
+    if (to) { t.intake = false; t.agentId = to.id; t.runBy = null; t.status = 'todo'; t.placedBy = a.id; report(t, a, 'progress', `📋 ${to.name}(${to.role || '담당자'})에게 맡겼습니다.${m[2] ? ' — ' + m[2].trim().slice(0, 300) : ''}`); }
+    else {
+      const ans = (/\[답변\]\s*([\s\S]+)/.exec(all) || [0, all])[1].trim() || '(답변 내용이 비어 있어요)';
+      t.intake = false; t.kind = 'ask'; t.noReview = true; t.agentId = a.id; report(t, a, 'progress', ans); complete(a, t);
+      S.decisions.push({ id: uid(), taskId: t.id, companyId: t.companyId, taskTitle: t.title, kind: 'answer', text: ans.slice(0, 1500), options: ['확인'], t: Date.now() });
+    }
+  }
+  save(); broadcast(); setTimeout(tick, 300);
+}
 const needsReview = t => S.settings.autoReview && !t.reviewed && !t.noReview && activeAgents().filter(a => a.companyId === t.companyId).length >= 2;
 
 function complete(a, t, extra) {
@@ -582,6 +638,7 @@ ${lastRep ? lastRep.text.slice(0, 2000) : '(보고 없음)'}
 ${diff ? '\n# 변경된 파일\n' + diff.slice(0, 1200) + '\n' : ''}
 # 판정 규칙
 - 현재 폴더의 결과물을 필요한 만큼만 확인하세요.
+- 사용자의 요청·질문에 실제 결과로 답했는지 보세요. "나중에 보고하겠다", "추후 확인"처럼 미룬 보고, 확인 없이 추측으로 쓴 보고, 요청과 다른 일을 한 보고는 HOLD 입니다.
 - 첫 줄에 반드시 "APPROVE" 또는 "HOLD" 중 하나만 적으세요.
 - HOLD라면 다음 줄부터 꼭 고쳐야 할 점만 번호 목록으로 구체적으로 적으세요(최대 5개). 사소한 취향 문제로 HOLD하지 마세요.
 - APPROVE라면 다음 줄에 한두 문장으로 확인한 내용을 적으세요.`;
@@ -605,7 +662,7 @@ ${diff ? '\n# 변경된 파일\n' + diff.slice(0, 1200) + '\n' : ''}
 
 // 회의: 팀장이 열고 → 각자 의견 → 팀장이 하위 업무로 확정
 async function doMeeting(lead, t) {
-  const others = activeAgents().filter(x => x !== lead && x.companyId === lead.companyId && !running.has(x.id) && remaining(x) > 0).slice(0, 3);
+  const others = activeAgents().filter(x => x !== lead && !x.manager && x.companyId === lead.companyId && !running.has(x.id) && remaining(x) > 0).slice(0, 3);
   const all = [lead, ...others];
   const rec = begin(all, t, 'meeting', '🗣️ 회의 중');
   t.status = 'running'; t.phase = 'meeting'; t.runBy = lead.id; t.note = ''; t.activity = '🗣️ 회의 중'; t.updatedAt = Date.now();
@@ -758,12 +815,14 @@ function tick() {
   if (!waiting()) for (const a of activeAgents()) {
     if (running.has(a.id) || remaining(a) <= 0) continue;
     const ready = t => t.date <= today && !(t.notBefore > now);
-    const mine = t => t.agentId === a.id || (t.agentId === 'auto' && t.companyId === a.companyId);
+    const mgr = mgrOf(a.companyId), mgrBusy = !mgr || remaining(mgr) <= 0, staff = activeAgents().some(x => x.companyId === a.companyId && !x.manager);
+    const mine = t => { if (t.intake && (!mgrOf(t.companyId) || remaining(mgrOf(t.companyId)) <= 0)) t.intake = false; // 관리자가 없거나 쉬는 중이면 예전처럼 자동 배정
+      return t.agentId === a.id || (t.agentId === 'auto' && t.companyId === a.companyId && (t.intake ? !!a.manager : !a.manager || !staff)); };
     const work = S.tasks.filter(t => ready(t) && mine(t) && (t.status === 'todo' || (t.status === 'paused' && t.pauseReason === 'budget' && (t.agentId === 'auto' || t.runBy === a.id))))
       .filter(t => !(t.fixNotes || t.answer || t.sessionId) || !t.runBy || t.runBy === a.id || !S.agents.some(x => x.id === t.runBy && !x.off)) // 하던 사람이 이어서
       .sort((x, y) => (x.status === 'paused' ? 0 : 1) - (y.status === 'paused' ? 0 : 1) || (x.fixNotes || x.answer ? 0 : 1) - (y.fixNotes || y.answer ? 0 : 1) || x.createdAt - y.createdAt)[0];
-    const rev = S.tasks.find(t => t.status === 'review' && !t.reviewing && t.runBy !== a.id && t.companyId === a.companyId);
-    const job = rev && (!work || work.status === 'todo' && !work.fixNotes) ? [doReview, rev] : work ? [work.phase === 'final' ? doFinal : work.meeting ? doMeeting : doWork, work] : null;
+    const rev = S.tasks.find(t => t.status === 'review' && !t.reviewing && t.runBy !== a.id && t.companyId === a.companyId && (a.manager || mgrBusy || mgr.id === t.runBy || now - (t.reviewSince || now) > 180000)); // 검수는 관리자가 먼저
+    const job = rev && (!work || work.status === 'todo' && !work.fixNotes) ? [doReview, rev] : work ? [work.intake && a.manager ? doManage : work.phase === 'final' ? doFinal : work.meeting ? doMeeting : doWork, work] : null;
     if (job) job[0](a, job[1]).catch(e => crash(job[1], e));
   }
   keepAwake();
@@ -792,6 +851,7 @@ function createTask(b) {
   const ag = S.agents.find(a => a.id === b.agentId);
   const t = { id: uid(), title, companyId: ag ? ag.companyId : compOf(b.companyId).id, desc: String(b.desc || '').slice(0, 20000), agentId: ag ? ag.id : 'auto', cwd: String(b.cwd || '').trim().slice(0, 500),
     date: /^\d{4}-\d{2}-\d{2}$/.test(b.date) && b.date > today ? b.date : today, meeting: !!b.meeting, status: 'todo', createdAt: Date.now(), updatedAt: Date.now(), usage: 0, reports: [] };
+  if (!ag && !t.meeting && mgrOf(t.companyId)) t.intake = true; // 담당을 정하지 않은 지시는 관리자가 먼저 받는다
   S.tasks.push(t); save(); broadcast(); setTimeout(tick, 200); return t;
 }
 function taskAction(t, action) {

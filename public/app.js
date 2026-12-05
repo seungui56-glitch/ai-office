@@ -144,7 +144,7 @@ function render() {
   $('#hdReset').textContent = state.limitUntil ? `⏳ 한도 대기 ~${hm(state.limitUntil)}` : `🔄 ${hm(state.nextReset)} 초기화`;
 
   // 담당 선택
-  const sel = $('#qAgent'), opts = `<option value="auto">🎲 자동 배정</option>` + state.agents.filter(a => !a.off).map(a => `<option value="${a.id}">${esc(a.name)} (${esc(a.role)})</option>`).join('');
+  const sel = $('#qAgent'), opts = `<option value="auto">${state.agents.some(a => a.manager && !a.off) ? '📋 관리자가 배치' : '🎲 자동 배정'}</option>` + state.agents.filter(a => !a.off).map(a => `<option value="${a.id}">${esc(a.name)} (${esc(a.role)})</option>`).join('');
   if (sel._h !== opts) { const v = sel.value; sel.innerHTML = opts; sel._h = opts; if (v) sel.value = v; }
 
   if (state.onboarded === false && !onboardShown && !dlg.open) { onboardShown = true; openOnboard(); }
@@ -238,7 +238,7 @@ function renderDecisions() {
   if (knownDec !== null && list.some(d => !knownDec.includes(d.id))) chime('ask');
   knownDec = list.map(d => d.id);
   if (box._k === key) return; box._k = key;
-  const IC = { question: '🙋 직원 질문', failed: '❌ 업무 실패', conflict: '⚠️ 병합 충돌' };
+  const IC = { answer: '💬 관리자 답변', question: '🙋 직원 질문', failed: '❌ 업무 실패', conflict: '⚠️ 병합 충돌' };
   box.innerHTML = list.map(d => `<form class="dec" data-id="${d.id}"><b>${IC[d.kind] || '🙋'} — ${esc(d.taskTitle)}</b><div class="q">${esc(d.text)}</div>
     <div class="row">${d.options ? d.options.map((o, i) => `<button class="btn ${i ? '' : 'primary'}" value="${i + 1}">${esc(o)}</button>`).join('') : `<input name="text" placeholder="답변을 입력하세요" maxlength="4000" autocomplete="off"><button class="btn primary">답변 ▶</button>`}
     <button type="button" class="btn sm" data-open="${d.taskId}">업무 보기</button></div></form>`).join('');
@@ -274,7 +274,7 @@ function renderAgents() {
   h += state.agents.map(a => {
     const pct = a.budget ? Math.min(100, a.used / a.budget * 100) : 0;
     return `<div class="agent" data-id="${a.id}"><img src="${avatar(a.look)}" width="56" height="56" alt="">
-      <div><div class="row"><span class="name">${esc(a.name)}</span><span class="mute" style="flex:1">${esc(a.role)}</span><button class="btn sm" data-act="edit">편집</button></div>
+      <div><div class="row"><span class="name">${a.manager ? '👔 ' : ''}${esc(a.name)}</span><span class="mute" style="flex:1">${esc(a.role)}</span><button class="btn sm" data-act="edit">편집</button></div>
       <div class="act">${SL[a.status]}${a.taskTitle ? ` — ${esc(a.taskTitle)}` : ''}${a.activity ? `<br><span class="mute">${esc(a.activity)}</span>` : ''}${a.skillState === 'loading' ? '<br><span class="mute">⏳ GitHub에서 관련 기능을 가져오는 중…</span>' : a.skills && a.skills.length ? `<br><span class="mute">📚 기능 ${a.skills.length}개: ${esc(a.skills.map(x => x.name).join(', '))}</span>` : ''}${a.helpers && a.helpers.length ? `<br><span class="mute">🤖 도우미 ${a.helpers.length}: ${esc(a.helpers.join(', '))}</span>` : ''}</div>
       <div class="bar"><u class="${pct >= 100 ? 'full' : pct >= 80 ? 'warn' : ''}" style="width:${pct}%"></u></div>
       <div class="mute">배분 ${Math.round(a.off ? 0 : a.share / sum * 100)}% · ${fmtU(a.used)} / ${fmtU(a.budget)} 사용 (${Math.round(pct)}%)</div></div></div>`;
