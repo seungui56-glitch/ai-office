@@ -1,14 +1,14 @@
 {
- "version": "4.1.0",
+ "version": "4.2.0",
  "files": [
   {
    "p": "server.js",
-   "h": "d308fd71611dce82d107209fc8d76011af338b9ca34424c9f062b279ce6d8754",
-   "n": 100273
+   "h": "fb2a61642195ebf654e1b773fe0fd54e35b1283f0580bbe5449d72628b728554",
+   "n": 100638
   },
   {
    "p": "package.json",
-   "h": "29820aeee54fdd67a05eda9810489bf4c93d2a1360d0ed027acd47e94529b82c",
+   "h": "9043ef65ef53689620f8b3e8889bd693df969d0c8e95afc235b9f8461c2f157c",
    "n": 765
   },
   {
@@ -43,8 +43,8 @@
   },
   {
    "p": "lib/tunnel.js",
-   "h": "e019ecc168dcf0048c8aad686413cee23bc65a6bee43aa4f71882693fa2a3ffb",
-   "n": 12218
+   "h": "4fb0e19f646b47c014bcc8fd47ca2dd7840fe150ac7209dba9fc04cfff339e34",
+   "n": 16478
   },
   {
    "p": "lib/updater.js",
@@ -128,8 +128,8 @@
   },
   {
    "p": "desktop/connect.html",
-   "h": "f7fe1d62cd9ca0ae0b6b8dcfe069104dd95732758ebfc8e1849a2594d4847593",
-   "n": 3647
+   "h": "05d7418bd41f086acced3761a376a60778fecf59014ffd5e9516c49ff049eab8",
+   "n": 3869
   },
   {
    "p": "desktop/icon-256.png",
@@ -143,8 +143,8 @@
   },
   {
    "p": "desktop/main.js",
-   "h": "cc52296ca3b453182a3ab898cae0268a8842cb2e2b00da91fcfcaf7de782ffc6",
-   "n": 21743
+   "h": "6874f43902050349b35cbfd85796a022e2b86e4993695bde0cb3f8332089305f",
+   "n": 22366
   },
   {
    "p": "desktop/preload.js",

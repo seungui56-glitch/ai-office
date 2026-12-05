@@ -118,6 +118,7 @@ if (S.settings.engine === 'demo' && !S.settings.engineChosen && !process.env.DEM
 if (!S.permAuto) { S.permAuto = true; S.settings.permissionMode = 'bypassPermissions'; }
 if (!S.usageAuto) { S.usageAuto = true; if (S.settings.usageMode !== 'real') { S.settings.usageMode = 'real'; for (const a of S.agents || []) a.used = 0; S.realWin = 0; } }
 if (S.settings.officeCode && !S.settings.officeId) S.settings.officeId = S.settings.officeCode; delete S.settings.officeCode;
+if (TUN.isId(process.env.OFFICE_ID_SET)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_SET); S.settings.internet = true; } delete process.env.OFFICE_ID_SET; // 첫 화면에서 아이디를 정해 이 PC를 본사로 삼았다
 if (process.env.OFFICE_ID_INIT && !S.settings.officeId && TUN.isId(process.env.OFFICE_ID_INIT)) { S.settings.officeId = TUN.cleanId(process.env.OFFICE_ID_INIT); S.settings.internet = true; }
 for (const c of S.companies) if (!THEME_IDS.includes(c.theme)) c.theme = (K.TEAMS.find(t => t.title === c.project) && TEAM_THEME[K.TEAMS.find(t => t.title === c.project).id]) || guessTheme(c.project);
 const compOf = id => S.companies.find(c => c.id === id) || S.companies[0];
@@ -902,6 +903,7 @@ async function setOfficeId(raw) {
   }
   idError = ''; S.settings.officeId = id; S.settings.internet = true; save(); startTunnel();
 }
+process.on('ai-office-set-id', id => setOfficeId(id)); // 켜져 있는 본사에서 첫 화면으로 아이디를 바꿀 때
 // ── 기기 연결: 같은 아이디를 넣은 기기가 접속을 요청하면 본사 화면에서 한 번 허용한다. 허용된 기기는 비밀번호 없이 들어온다.
 const devKey = t => crypto.createHash('sha256').update('k:' + t).digest('hex').slice(0, 16);
 const hmac = (k, n) => crypto.createHmac('sha256', k).update(n).digest('hex');

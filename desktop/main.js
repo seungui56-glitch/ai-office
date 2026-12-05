@@ -37,7 +37,7 @@ let win = null, tray = null, quitting = false, serverOn = false;
 // 연결 방식: host = 이 PC가 본사(서버 실행), remote = 다른 PC의 사무실에 접속만 한다
 const MODE_FILE = path.join(DATA, 'mode.json');
 const TUN = require(path.join(ROOT, 'lib', 'tunnel.js'));
-const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && (/^https?:\/\//i.test(m.url) || TUN.isId(m.code)))) return m; } catch {} return null; };
+const readMode = () => { try { const m = JSON.parse(fs.readFileSync(MODE_FILE, 'utf8')); if (m.mode === 'host' || (m.mode === 'remote' && (/^https?:\/\//i.test(m.url || '') || TUN.isId(m.code)))) return m; } catch {} return null; };
 const writeMode = m => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(MODE_FILE, JSON.stringify(m)); };
 let mode = null;
 
@@ -61,7 +61,7 @@ async function boot() {
   // 예전 버전부터 쓰던 PC(이미 사무실 데이터가 있음)는 묻지 않고 본사로 둔다
   if (!mode && fs.existsSync(path.join(DATA, 'state.json'))) { mode = { mode: 'host' }; writeMode(mode); }
   // 이 아이디의 사무실이 원래 이 PC에 있는데 '접속' 방식으로 바뀌어 있으면(자기 자신에게 접속 → 사무실이 꺼짐) 본사로 되돌린다
-  if (mode && mode.mode === 'remote' && mode.code) { try { const st = JSON.parse(fs.readFileSync(path.join(DATA, 'state.json'), 'utf8')); if (st.settings && st.settings.officeId === mode.code) { mode = { mode: 'host' }; writeMode(mode); } } catch {} }
+  if (mode && mode.mode === 'remote' && mode.code && !mode.forced) { try { const st = JSON.parse(fs.readFileSync(path.join(DATA, 'state.json'), 'utf8')); if (st.settings && st.settings.officeId === mode.code) { mode = { mode: 'host' }; writeMode(mode); } } catch {} }
   ipcMain.handle('office-choose', (e, v) => { if (String(e.senderFrame && e.senderFrame.url || '').startsWith('file:')) return choose(v); }); // 선택 화면에서 온 요청만 받는다
   // 접속한 사무실 화면이 알려 주는 것: 로그인 정보(주소가 바뀌어도 다시 묻지 않게), 연결 끊김(코드로 새 주소를 찾아 다시 접속)
   const fromOffice = e => mode && mode.mode === 'remote' && mode.url && String(e.senderFrame && e.senderFrame.url || '').startsWith(mode.url);
@@ -103,21 +103,23 @@ async function choose(v) {
       v = { mode: 'host', id: v.id };
     }
   }
-  if (v && v.mode === 'remote' && TUN.isId(v.url)) v = { mode: 'remote', code: TUN.cleanId(v.url), url: '' };
+  if (v && v.mode === 'remote' && TUN.isId(v.url)) v = { mode: 'remote', code: TUN.cleanId(v.url), url: '', forced: !!v.forced };
   if (v && v.mode === 'remote' && (v.code || /^https?:\/\/[^\s]+$/i.test(String(v.url || '')))) {
-    const next = v.code ? { mode: 'remote', code: v.code, url: '' } : { mode: 'remote', url: String(v.url).replace(/\/+$/, '') };
+    const next = v.code ? { mode: 'remote', code: v.code, url: '', ...(v.forced ? { forced: true } : {}) } : { mode: 'remote', url: String(v.url).replace(/\/+$/, '') };
     if (serverOn) { // 본사로 돌던 PC를 접속용으로 바꾸면 서버를 내려야 하므로 다시 시작한다
-      const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['바꾸기', '취소'], defaultId: 1, message: '이 PC의 사무실을 멈추고 다른 PC에 접속할까요?', detail: '이 PC에서 일하던 AI 직원은 멈춥니다. 이 PC의 데이터는 지워지지 않습니다.' });
-      if (r.response !== 0) return;
-      writeMode(next); return restart();
+      const r = process.env.AIO_NO_PROMPT ? { response: 0 } : await dialog.showMessageBox(win, { type: 'question', buttons: ['바꾸기', '취소'], defaultId: 0, message: '이 PC는 명령만 보내는 용도로 바꿀까요?', detail: '이 PC에서 일하던 AI 직원은 멈춥니다. 이 PC의 데이터는 지워지지 않습니다.' });
+      if (r.response !== 0) return showChooser();
+      try { TUN.stop(true); } catch {} // 이 PC가 올려 둔 주소를 내린다 — 같은 아이디로 다른 PC가 본사가 될 수 있게
+      writeMode(next); return setTimeout(restart, 800);
     }
     mode = next; writeMode(mode);
   } else if (v && v.mode === 'host') {
     if (v.id) { // 아이디를 정해 본사로 시작: 이미 켜져 있는 사무실이 쓰는 아이디면 막는다
       if (!TUN.isId(v.id)) return showChooser('아이디는 6~30자의 영문 소문자·숫자·한글·-·_ 로 정해 주세요.');
       let other = ''; try { other = await TUN.resolve(v.id); } catch {}
-      if (other) { let alive = false; try { alive = (await fetch(other + '/api/hello', { signal: AbortSignal.timeout(8000) })).ok; } catch {} if (alive) return showChooser('이 아이디의 사무실이 이미 켜져 있어요. 그 사무실에 연결하려면 "연결하기"를 누르세요.'); }
-      process.env.OFFICE_ID_INIT = TUN.cleanId(v.id);
+      if (other) { let alive = false; try { alive = (await fetch(other + '/api/hello', { signal: AbortSignal.timeout(8000) })).ok; } catch {} if (alive && !(serverOn && other === TUN.status().url)) return showChooser('이 아이디로 일하는 컴퓨터가 이미 켜져 있어요. 이 PC에서는 "명령만 보내기"를 누르세요. (일하는 컴퓨터를 이 PC로 바꾸려면, 먼저 그 컴퓨터에서 "명령만 보내기"로 바꾸세요)'); }
+      if (serverOn) process.emit('ai-office-set-id', TUN.cleanId(v.id)); // 이미 켜져 있으면 그 자리에서 아이디를 바꾼다
+      else process.env.OFFICE_ID_SET = TUN.cleanId(v.id);
     }
     mode = { mode: 'host' }; writeMode(mode);
     if (!(await startServer())) return;
@@ -230,7 +232,7 @@ async function loadOffice(again) {
     if (resolving) return; resolving = true;
     let url = '', err = '';
     try { url = await TUN.resolve(mode.code); } catch (e) { err = e.message; } finally { resolving = false; }
-    if (!url) return showChooser(err ? '아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 아이디의 사무실을 찾지 못했어요. 본사 PC가 켜져 있는지, 아이디가 맞는지 확인하세요. 처음이라면 "이 PC에서 시작"을 누르세요.');
+    if (!url) return showChooser(err ? '아이디 확인에 실패했어요. 인터넷 연결을 확인하세요. (' + err + ')' : '이 아이디의 사무실을 찾지 못했어요. 본사 PC가 켜져 있는지, 아이디가 맞는지 확인하세요. 일하는 컴퓨터에서 "이 컴퓨터가 일한다"를 먼저 눌러 주세요.');
     if (again && url === mode.url && !retried && win.webContents.getURL().startsWith(url)) return; // 주소는 그대로 — 잠깐 끊긴 것이니 화면이 알아서 다시 잇는다
     mode.url = url; writeMode(mode);
   }

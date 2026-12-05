@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  */
 public class MainActivity extends Activity {
     private static final Pattern CODE = Pattern.compile("^[a-z0-9가-힣_-]{6,30}$");
-    private static final Pattern TUNNEL = Pattern.compile("\"message\":\"(https://[a-z0-9-]+\\.trycloudflare\\.com)\"");
+    private static final Pattern TUNNEL = Pattern.compile("\"message\":\"(https://[a-z0-9-]+\\.(?:trycloudflare\\.com|lhr\\.life))\"");
     private WebView web;
     private SharedPreferences prefs;
     private boolean resolving = false, retried = false;
