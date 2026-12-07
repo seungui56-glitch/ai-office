@@ -1,5 +1,5 @@
 {
- "version": "2.7.1",
+ "version": "2.7.2",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "c91a521fa9816f804981b1654fbaedf0c4a30945b5ed8731d11ce22dffa540b0",
+   "h": "1f558baef8962afacfcc395ef0459d098624ce58f1b349ad6d78a061cfb168a0",
    "n": 22
   },
   {
@@ -163,8 +163,8 @@
   },
   {
    "p": "fairy/updater.py",
-   "h": "1f7a4aa3d7606d5dd5375376359e3b4b5613e3bdab322b007b9f831b85c9cb2c",
-   "n": 7888
+   "h": "ac5a9bcb61da8aca7e09587b136cd6f7c3581b36cb7471a7cefbf26a5f9f209a",
+   "n": 9823
   },
   {
    "p": "fairy/vault.py",
@@ -198,8 +198,8 @@
   },
   {
    "p": "scripts/make_update.py",
-   "h": "eae5465440fdeaadaf9073a3931a5870437fe745571d85a961cf1d569b202578",
-   "n": 1172
+   "h": "688a63f1efa52b031e43e3def991436f5ac69b6d2b69e90d5c8266c6727c676d",
+   "n": 2124
   },
   {
    "p": "scripts/requirements-voice.txt",

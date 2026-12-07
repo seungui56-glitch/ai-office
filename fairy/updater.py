@@ -14,6 +14,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from . import __version__, config
 
@@ -32,6 +33,28 @@ def _install_packages(req) -> str:
         return "" if r.returncode == 0 else "새 부품 설치 실패: " + (r.stderr or r.stdout).strip()[-160:]
     except (OSError, subprocess.TimeoutExpired) as e:
         return "새 부품 설치 실패: " + str(e)[:120]
+
+
+def _trial(tmp) -> str:
+    """받은 새 파일 + 지금 설치된 나머지 파일로, 새 버전의 프로그램 코드가 불러와지는지 따로 시험한다.
+    (예: 새 버전에 필요한 파일이 업데이트 목록에서 빠졌으면 여기서 걸러져 적용하지 않는다)"""
+    try:
+        old = config.ROOT / "fairy"
+        if not (old / "__init__.py").is_file():
+            old = Path(__file__).resolve().parent                # 설치 폴더가 비어 있으면 지금 실행 중인 코드로 채운다
+        if old.is_dir():
+            for f in old.rglob("*.py"):
+                q = tmp / "fairy" / f.relative_to(old)
+                if "__pycache__" not in f.parts and not q.exists():
+                    q.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(f, q)
+        (tmp / "web").mkdir(exist_ok=True)                    # 화면 폴더가 있어야 서버 코드가 불러와진다 (시험용)
+        env = dict(os.environ, PYTHONPATH=str(tmp), PYTHONDONTWRITEBYTECODE="1")
+        r = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-c", "import fairy.desktop, fairy.server, fairy.hub, fairy.core"],
+                           cwd=str(tmp), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return "" if r.returncode == 0 else "새 버전 시험 실행 실패 (적용하지 않음): " + (r.stderr or r.stdout).strip().splitlines()[-1][:200]
+    except (OSError, subprocess.TimeoutExpired, IndexError) as e:
+        return "새 버전 시험 실행 실패 (적용하지 않음): " + str(e)[:120]
 
 
 NEEDED = {"pyautogui": "pyautogui", "pyperclip": "pyperclip", "PIL": "Pillow"}   # 늦게 추가된 부품 (모듈 이름: 패키지 이름)
@@ -149,6 +172,9 @@ def _check(get, apply: bool) -> dict:
             err = _install_packages(new_req)                   # 부품부터 갖춘 뒤에 코드를 바꾼다 (실패하면 지금 버전 그대로)
             if err:
                 raise RuntimeError(err)
+        err = _trial(tmp)                                      # 새 버전이 실제로 켜지는지 먼저 시험 (안 켜지면 지금 버전 그대로)
+        if err:
+            raise RuntimeError(err)
         for f in m["files"]:                                   # 전부 검증된 뒤에만 설치 폴더에 반영
             dst = config.ROOT / f["p"]; dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tmp / f["p"], dst)
