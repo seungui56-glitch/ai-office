@@ -39,7 +39,7 @@ DEFAULT_SETTINGS = {
     "telegram_token": "", "telegram_chat": "", "telegram_verbose": False,   # 텔레그램 봇 (토큰은 이 PC에만 저장)
     "remote": False, "remote_id": "",   # 인터넷 연동(터널) 켜기, 연동 아이디(6~30자)
     "git_mode": "merge",                # 직원이 git 저장소에서 일할 때: merge | branch | off
-    "update_repo": "", "update_branch": "main", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
+    "update_repo": "seungui56-glitch/ai-office", "update_branch": "fairy", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
     "knowledge_dir": "",            # 오피스 누적 지식 폴더 (비우면 ~/FairyKnowledge). 다음 실행부터 적용
     "office_engine": "claude",      # claude(실제 작업) | demo(화면 시험용 가짜 작업)
     "float": True,                  # 바탕화면 모드: Fairy 창이 앞에 없으면 눈만 화면 구석에 떠 있는다

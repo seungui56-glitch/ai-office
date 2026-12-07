@@ -211,7 +211,7 @@ def test_office_extras(tmp_path, monkeypatch):
     h = {"cf-connecting-ip": "1.2.3.4", "x-fairy-key": config.access_key()}
     assert c.get("/api/state", headers=h).status_code == 200
     c.post("/api/settings", json={"update_repo": "evil/repo", "user_title": "주인님"}, headers=h)
-    assert config.settings()["update_repo"] == "" and config.settings()["user_title"] == "주인님"
+    assert config.settings()["update_repo"] != "evil/repo" and config.settings()["user_title"] == "주인님"
     config.update_settings({"user_title": "마스터"})
     assert tunnel.is_id("my-fairy-01") and not tunnel.is_id("ab") and len(tunnel.topic("my-fairy-01")) == 38
 
@@ -223,12 +223,12 @@ def test_office_extras(tmp_path, monkeypatch):
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "site")))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setattr(updater, "RAW", f"http://127.0.0.1:{httpd.server_port}"); monkeypatch.setattr(config, "ROOT", tmp_path / "install")
-    config.update_settings({"update_repo": "me/fairy"})
+    config.update_settings({"update_repo": "me/fairy", "update_branch": "main"})
     assert updater.check()["status"] == "error" and not (tmp_path / "install" / "fairy" / "zz_update_probe.py").exists()
     man["files"][0]["h"] = hashlib.sha256(body).hexdigest(); (site / "update.json").write_text(json.dumps(man))
     assert updater.check()["status"] == "downloaded" and (tmp_path / "install" / "fairy" / "zz_update_probe.py").read_bytes() == body
     man["files"][0]["p"] = "../evil.py"; (site / "update.json").write_text(json.dumps(man)); assert updater.check()["status"] == "error"
-    config.update_settings({"update_repo": ""}); httpd.shutdown(); office.shutdown()
+    httpd.shutdown(); office.shutdown()
 
 
 def core_handle(text):
