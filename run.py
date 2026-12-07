@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fairy 실행기.
 
-  python run.py            이 PC에서만 사용 (http://127.0.0.1:8765)
-  python run.py --lan      같은 와이파이의 휴대폰에서도 접속 (HTTPS + 접속 키)
+  python run.py            PC 프로그램으로 실행 (브라우저 없음)
+  python run.py --lan      휴대폰용 웹 화면 서버 (같은 와이파이, HTTPS + 접속 키)
+  python run.py --web      PC에서 웹 화면으로 실행 (http://127.0.0.1:8765)
 """
 from __future__ import annotations
 
@@ -17,8 +18,6 @@ import sys
 import threading
 import webbrowser
 from datetime import datetime, timedelta, timezone
-
-import uvicorn
 
 from fairy import config
 
@@ -100,12 +99,17 @@ def make_cert(ip: str):
 
 def main():
     ap = argparse.ArgumentParser(description="Fairy — 개인 AI 비서")
-    ap.add_argument("--lan", action="store_true", help="휴대폰 등 같은 네트워크 기기에서 접속 허용")
+    ap.add_argument("--lan", action="store_true", help="휴대폰 등 같은 네트워크 기기에서 접속 허용 (웹 화면)")
+    ap.add_argument("--web", action="store_true", help="PC에서 웹 화면으로 실행")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="창을 띄우지 않고 백그라운드로만 실행")
     a = ap.parse_args()
 
     config.ensure_dirs()
+    if not (a.lan or a.web):
+        from fairy import desktop
+        sys.exit(desktop.main([sys.argv[0]], start_hidden=a.no_browser))
+    import uvicorn
     if sys.stdout is None or sys.stderr is None:  # 창 없이 실행(pythonw)될 때는 로그 파일로 보낸다
         sys.stdout = sys.stderr = open(config.STATE / "fairy.log", "a", encoding="utf-8", buffering=1)
     if not a.lan and port_open(a.port):  # 이미 켜져 있으면 화면만 다시 연다

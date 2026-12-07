@@ -4,19 +4,31 @@
 
 ## 설치 (Windows)
 
-1. 압축을 풀고 `install.bat`을 더블클릭한다.
-2. 끝나면 바탕 화면에 **Fairy** 아이콘이 생긴다. 누르면 주소창·탭이 없는 Fairy 전용 창이 뜬다.
+1. 압축을 풀고 `install.bat`을 더블클릭한다. (부품 내려받기에 5~10분)
+2. 끝나면 바탕 화면에 **Fairy** 아이콘이 생긴다. 누르면 Fairy 창이 뜬다 — 브라우저를 쓰지 않는 PC 프로그램이다.
 
 설치 위치는 `%LOCALAPPDATA%\Fairy`, 제거는 그 폴더의 `uninstall.bat`. Python 3.10 이상이 필요하다(없으면 설치 파일이 안내한다).
-음성 인식은 Chrome / Edge에서 동작한다. 전용 창은 PC에 설치된 Chrome(없으면 Edge)의 앱 창 모드로 띄우며, 평소 쓰는 브라우저 프로필과는 분리되어 있다.
 
-## 설치 없이 실행
+- 창을 닫아도 트레이에 남아 알림을 계속 준다. 종료는 트레이 아이콘 우클릭 → 종료.
+- **미니 모드**: 화면 구석에 떠 있는 작은 눈. 클릭하면 듣고, 끌어 놓으면 가까운 가장자리에 붙고, 더블클릭하면 창이 열린다.
+- 처음 말을 걸 때 음성 인식 모델(small, 약 460MB)을 한 번 내려받는다.
+
+## 가져다 쓴 오픈소스
+
+| 역할 | 프로젝트 |
+|---|---|
+| 창·그리기·트레이·소리 재생 | [PySide6 (Qt)](https://github.com/pyside/pyside-setup) |
+| 음성 인식 (PC에서 직접 실행) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) — OpenAI Whisper의 고속 구현 |
+| 마이크 입력 | [python-sounddevice](https://github.com/spatialaudio/python-sounddevice) |
+| 음성 합성 | [edge-tts](https://github.com/rany2/edge-tts), 오프라인 대체 [pyttsx3](https://github.com/nateshmbhat/pyttsx3) |
+| Claude 호출 | [anthropic-sdk-python](https://github.com/anthropics/anthropic-sdk-python), Claude Code CLI |
+
+## 다른 실행 방법
 
 | | |
 |---|---|
-| Windows | `start.bat` 더블클릭 |
-| macOS / Linux | `./start.sh` |
-| 휴대폰에서도 쓰기 | `start.bat --lan` (터미널에 뜨는 휴대폰용 주소로 접속) |
+| 설치 없이 실행 | `start.bat` (macOS / Linux는 `./start.sh`) |
+| 휴대폰에서 쓰기 | `start.bat --lan` — 웹 화면 서버가 뜨고, 터미널에 휴대폰용 주소가 나온다 |
 
 ### Claude 연결 (리서치·해석 기능) — 자동
 

@@ -73,3 +73,27 @@ def test_app_protocol():
     assert brain._parse_app("그냥 문장")["say"] == "그냥 문장"
     assert "add_event(title, when, remind_min?)" in brain._action_spec()
     assert config.update_settings({"backend": "이상한값"})["backend"] == "api"
+
+
+def test_listener_segments_speech():
+    """마이크 블록 흐름에서 '말 한 덩어리'를 잘라 인식기로 넘기는지 (모델은 가짜로 대체)."""
+    import time, types
+    import numpy as np
+    from fairy import voice
+    got = []
+    L = voice.Listener(on_text=lambda t, one: got.append((t, one)))
+    seg = types.SimpleNamespace(text="내일 일정 알려줘", no_speech_prob=0.1)
+    L.load = lambda: types.SimpleNamespace(transcribe=lambda audio, **k: ([seg], None))
+    L.running = L.oneshot = True
+    th = __import__("threading").Thread(target=L._loop, daemon=True); th.start()
+    quiet = (np.random.randn(voice.BLOCK) * 0.002).astype("float32")
+    loud = (np.sin(np.arange(voice.BLOCK) / 6) * 0.3).astype("float32")
+    for b in [quiet] * 15 + [loud] * 40 + [quiet] * 40:
+        L.q.put(b)
+    for _ in range(50):
+        if got: break
+        time.sleep(0.05)
+    L.running = False
+    assert got == [("내일 일정 알려줘", True)]
+    assert voice.WAKE.split("페어리, 일 시작", 1)[-1].strip(" ,") == "일 시작"
+    assert voice.clean_for_speech("**결과** https://a.b/c") == "결과 링크"

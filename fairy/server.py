@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, brain, config, nudge, router, store, vault
+from . import actions, brain, config, core, nudge, store, vault
 
 clients: set[asyncio.Queue] = set()
 pending: list[dict] = []  # 접속한 화면이 없을 때 쌓아 두는 알림
@@ -61,33 +61,8 @@ async def guard(request: Request, call_next):
     return await call_next(request)
 
 
-def _json(o):
-    return json.loads(json.dumps(o, ensure_ascii=False, default=str))
-
-
-def handle(text: str) -> dict:
-    """말 한마디 처리: 학습된 단축 → 로컬 규칙 → (필요할 때만) Claude."""
-    text = text.strip()[:2000]
-    cmds = router.route(text)
-    if cmds is not None:
-        results, source = [], "local"
-        for c in cmds:
-            if c.get("learned"):
-                source = "learned"
-            if c["action"] == "_say":
-                results.append({"ok": True, "say": c["args"]["text"], "action": "_say"})
-            else:
-                results.append(actions.execute(c["action"], c.get("args")))
-        store.add_usage(local=1)
-        out = {"say": " ".join(r["say"] for r in results), "source": source,
-               "executed": [{"action": r["action"], "ok": r["ok"]} for r in results if r["action"] != "_say"]}
-        for r in results:
-            out.update({k: r[k] for k in ("show_note", "show_search") if k in r})
-    else:
-        out = brain.think(router.strip_wake(text))
-        out["source"] = "claude"
-    vault.log_exchange(text, out["say"], out["source"])
-    return _json(out)
+_json = core.to_json
+handle = core.handle
 
 
 @app.post("/api/command")
@@ -127,12 +102,7 @@ def api_state():
 @app.get("/api/hello")
 def api_hello():
     """화면을 열 때 호출 — 그날 첫 접속이면 브리핑을 돌려준다."""
-    day = f"{datetime.now():%Y-%m-%d}"
-    st = config.load_json("hello.json", {})
-    first = st.get("date") != day
-    if first:
-        config.save_json("hello.json", {"date": day})
-    out = {"say": nudge.greeting() if first else "", "pending": list(pending)}
+    out = {"say": nudge.hello(), "pending": list(pending)}
     pending.clear()
     return out
 

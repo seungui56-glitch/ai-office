@@ -25,7 +25,7 @@ echo   [1/4] 파일 복사
 robocopy "%SRC%." "%DEST%" /E /XD .venv .git __pycache__ .pytest_cache /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 ( echo   [중단] 파일 복사에 실패했습니다. & pause & exit /b 1 )
 
-echo   [2/4] 실행 환경 준비 (1~2분 걸립니다)
+echo   [2/4] 실행 환경 준비 (창·음성 인식 부품을 내려받습니다. 5~10분 걸릴 수 있습니다)
 if not exist "%DEST%\.venv\Scripts\python.exe" ( %PY% -m venv "%DEST%\.venv" )
 if not exist "%DEST%\.venv\Scripts\python.exe" ( echo   [중단] 가상 환경을 만들지 못했습니다. & pause & exit /b 1 )
 "%DEST%\.venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%DEST%\requirements.txt"

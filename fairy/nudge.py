@@ -102,3 +102,12 @@ def tick() -> list[dict]:
     st_all = {day: st}  # 지난 날짜 상태는 버린다
     config.save_json("nudge.json", st_all)
     return out
+
+
+def hello() -> str:
+    """그날 첫 실행이면 브리핑 문장을, 아니면 빈 문자열을 돌려준다."""
+    day = f"{datetime.now():%Y-%m-%d}"
+    if config.load_json("hello.json", {}).get("date") == day:
+        return ""
+    config.save_json("hello.json", {"date": day})
+    return greeting()

@@ -28,6 +28,14 @@ DEFAULT_SETTINGS = {
     "auto_reflect": True,           # 하루 1회 자동 회고 (Claude 1회 호출)
     "reflect_time": "23:00",
     "nudges": True,
+    "stt_model": "small",           # faster-whisper 모델: tiny / base / small / medium / large-v3 (클수록 정확, 느림)
+    "stt_gpu": False,               # NVIDIA GPU가 있으면 True
+    "tts": True,
+    "tts_voice": "ko-KR-SunHiNeural",
+    "tts_rate": 6,                  # 말 속도 (%)
+    "tts_pitch": 12,                # 음높이 (Hz)
+    "wake": False,                  # 항상 듣기 ("페어리" 호출)
+    "mini": False,                  # 미니 모드로 시작
 }
 
 
@@ -67,6 +75,8 @@ def update_settings(patch: dict) -> dict:
     cur = load_json("settings.json", {})
     for k, v in patch.items():
         if k == "backend" and v not in ("auto", "app", "api"):
+            continue
+        if k == "stt_model" and v not in ("tiny", "base", "small", "medium", "large-v3"):
             continue
         if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
             cur[k] = v
