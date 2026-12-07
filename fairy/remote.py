@@ -30,6 +30,27 @@ def base(force: bool = False) -> str:
     return _base["url"]
 
 
+def main_src():
+    """보조 PC 업데이트용 (본체 주소, 접속 키). 본체를 못 찾으면 None."""
+    b = base()
+    return (b, config.settings()["main_key"].strip()) if b else None
+
+
+def update_from_main():
+    """보조 PC: 본체에 깔린 버전으로 맞춘다. 본체에 닿지 않으면 GitHub에서 받는다."""
+    from . import updater
+    src = None
+    try:
+        src = main_src()
+    except Exception:
+        pass
+    st = updater.check(main=src) if src else None
+    if not st or st.get("status") == "error":
+        if config.settings()["update_repo"]:
+            st = updater.check()
+    return st
+
+
 def call(path: str, body: dict | None = None, timeout: int = 320):
     b = base()
     if not b:

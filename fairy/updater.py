@@ -56,23 +56,78 @@ def valid_repo(r: str) -> bool:
     return bool(re.fullmatch(r"[\w.-]{1,40}/[\w.-]{1,100}", r or ""))
 
 
-def check(apply: bool = True) -> dict:
-    """새 버전 확인 + 내려받기. status: latest | downloaded | off | error"""
-    s = config.settings(); repo, branch = s["update_repo"].strip(), s["update_branch"].strip() or "main"
-    if not valid_repo(repo):
-        state.update(status="off", error="업데이트 저장소가 지정되지 않았습니다 (예: 내아이디/fairy)")
-        return dict(state)
-    base = f"{RAW}/{repo}/{urllib.parse.quote(branch)}/"
+def disk_version() -> str:
+    """설치 폴더에 지금 깔려 있는 버전 (새 버전을 받아 두고 아직 다시 켜지 않았으면 실행 중인 버전보다 높다)."""
+    try:
+        t = (config.ROOT / "fairy" / "__init__.py").read_text(encoding="utf-8")
+        return re.search(r'__version__ = "([\d.]+)"', t).group(1)
+    except Exception:
+        return __version__
 
-    def get(p: str) -> bytes:
-        with urllib.request.urlopen(base + "/".join(urllib.parse.quote(x) for x in p.split("/")), timeout=30) as r:
-            return r.read(8_000_000)
+
+def local_manifest() -> dict:
+    """본체가 보조 PC에 나눠 줄 파일 목록 — 이 PC 설치 폴더의 실제 파일과 해시."""
+    files = []
+    cand = [f for f in config.ROOT.iterdir() if f.is_file()]       # .venv 같은 큰 폴더는 아예 훑지 않는다
+    for d in ("fairy", "web", "scripts"):
+        if (config.ROOT / d).is_dir():
+            cand += list((config.ROOT / d).rglob("*"))
+    for f in sorted(cand):
+        if not f.is_file():
+            continue
+        p = f.relative_to(config.ROOT).as_posix()
+        if "__pycache__" in p or p.endswith((".pyc", ".apk")) or not OK_PATH.fullmatch(p):
+            continue
+        files.append({"p": p, "h": hashlib.sha256(f.read_bytes()).hexdigest(), "n": f.stat().st_size})
+        if len(files) >= 400:
+            break
+    return {"version": disk_version(), "files": files}
+
+
+def local_file(p: str) -> bytes | None:
+    if not OK_PATH.fullmatch(p or "") or ".." in p or "__pycache__" in p:
+        return None
+    f = config.ROOT / p
+    return f.read_bytes() if f.is_file() else None
+
+
+def check(apply: bool = True, main: tuple | None = None) -> dict:
+    """새 버전 확인 + 내려받기. status: latest | downloaded | off | error
+    main=(주소, 접속 키)이면 GitHub 대신 본체 PC에서 받는다 (보조 PC가 본체 버전을 그대로 따라간다)."""
+    if main:
+        mb, mk = main
+
+        def get(p: str) -> bytes:
+            path = "/api/update/manifest" if p == "update.json" else "/api/update/file?p=" + urllib.parse.quote(p)
+            req = urllib.request.Request(mb + path, headers={"X-Fairy-Key": mk})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read(8_000_000)
+    else:
+        s = config.settings(); repo, branch = s["update_repo"].strip(), s["update_branch"].strip() or "main"
+        if not valid_repo(repo):
+            state.update(status="off", error="업데이트 저장소가 지정되지 않았습니다 (예: 내아이디/fairy)")
+            return dict(state)
+        base = f"{RAW}/{repo}/{urllib.parse.quote(branch)}/"
+
+        def get(p: str) -> bytes:
+            with urllib.request.urlopen(base + "/".join(urllib.parse.quote(x) for x in p.split("/")), timeout=30) as r:
+                return r.read(8_000_000)
+    if state.get("busy"):
+        return dict(state)
+    state["busy"] = True
+    try:
+        return _check(get, apply)
+    finally:
+        state["busy"] = False
+
+
+def _check(get, apply: bool) -> dict:
     try:
         m = json.loads(get("update.json"))
         if not re.fullmatch(r"\d+\.\d+\.\d+", str(m.get("version"))) or not isinstance(m.get("files"), list) or len(m["files"]) > 400:
             raise ValueError("update.json 형식이 올바르지 않습니다")
         state["latest"] = m["version"]
-        if cmp(m["version"], __version__) <= 0:
+        if cmp(m["version"], disk_version()) <= 0:   # 이미 받아 둔 버전이면 다시 받지 않는다
             state.update(status="latest", error="", pending=False); return dict(state)
         if not apply:
             state.update(status="available", error=""); return dict(state)

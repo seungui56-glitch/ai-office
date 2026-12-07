@@ -118,8 +118,13 @@ def apply_remote() -> None:
 def _update_loop():
     time.sleep(8)
     while True:
-        if config.settings()["auto_update"] and config.settings()["update_repo"] and not updater.state["pending"]:
-            updater.check()
+        s = config.settings()
+        if s["auto_update"] and not updater.state["pending"]:
+            from . import remote
+            if remote.is_satellite():
+                remote.update_from_main()      # 보조 PC: 본체 버전을 따라간다
+            elif s["update_repo"]:
+                updater.check()
         time.sleep(30 * 60)                     # 30분마다 새 버전 확인
 
 

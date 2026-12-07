@@ -300,6 +300,39 @@ def test_cross_device(monkeypatch):
     config.update_settings({"role": "main", "main_url": "", "link": False}); hub.apply_remote(); office.shutdown()
 
 
+def test_satellite_follows_main_update(monkeypatch, tmp_path):
+    """보조 PC는 GitHub 대신 본체에 깔린 파일을 받아 본체와 같은 버전이 된다 (해시 검증 그대로)."""
+    import json, urllib.request
+    from fairy import hub, remote, updater
+    config.update_settings({"link": True, "link_port": 0, "remote": False})
+    hub.apply_remote()
+    base = f"http://127.0.0.1:{hub.web['port']}"
+    config.update_settings({"role": "satellite", "main_url": base, "main_key": config.access_key()})
+    real = config.ROOT
+    man = updater.local_manifest()
+    assert man["version"] == updater.disk_version() and any(f["p"] == "fairy/__init__.py" for f in man["files"])
+    assert not any("__pycache__" in f["p"] or f["p"].startswith(".") for f in man["files"])
+    assert updater.local_file("../secret") is None and updater.local_file(".venv/x") is None
+    # 접속 키 없이 터널로 온 요청은 막힌다
+    try:
+        urllib.request.urlopen(urllib.request.Request(base + "/api/update/manifest", headers={"cf-ray": "x"})); assert False
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    # 보조 PC 쪽: 설치 폴더를 빈 임시 폴더로 바꾸고 본체에서 받아 온다
+    monkeypatch.setattr(updater, "local_manifest", lambda: man)
+    monkeypatch.setattr(updater, "local_file", lambda q: (real / q).read_bytes())
+    monkeypatch.setattr(updater, "_install_packages", lambda req: "")
+    monkeypatch.setattr(updater, "disk_version", lambda: "0.0.1")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    got = []
+    monkeypatch.setattr(updater, "on_ready", got.append)
+    st = remote.update_from_main()
+    assert st["status"] == "downloaded" and got == [man["version"]], st
+    assert (tmp_path / "fairy" / "__init__.py").read_bytes() == (real / "fairy" / "__init__.py").read_bytes()
+    updater.state.update(pending=False, status="")
+    config.update_settings({"role": "main", "main_url": "", "link": False}); hub.apply_remote()
+
+
 def test_model_fallback(monkeypatch):
     """주 모델은 처음부터 Opus 최신. 예비 모델을 정해 두면 한도 때 자동 전환해 같은 일을 다시 한다."""
     from fairy import applogin, pulse

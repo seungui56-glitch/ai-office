@@ -1113,6 +1113,12 @@ class Main(QWidget):
     def _on_remote_msg(self, m):
         """보조 PC: 본체 신호 → 뇌·오피스·앱 화면을 실시간으로 같이 움직이고, 알림은 여기서 말한다."""
         t = mirror.dispatch(m)
+        if t == "ver":                              # 본체가 더 새 버전이면 바로 본체에서 받아 맞춘다
+            v = str(m.get("v") or "")
+            if (re.fullmatch(r"\d+\.\d+\.\d+", v) and updater.cmp(v, updater.disk_version()) > 0
+                    and config.settings()["auto_update"] and not updater.state.get("busy")):
+                run_bg(remote.update_from_main)
+            return
         if t == "nudge":
             self._on_nudges([m])
         elif t == "state":
@@ -1210,6 +1216,12 @@ class Main(QWidget):
     # ── 자동 업데이트: 새 버전을 받으면 하던 일이 없을 때 스스로 다시 켜서 적용한다 ──
     def _on_update_ready(self, ver):
         self._new_ver = ver
+        if not remote.is_satellite():               # 본체: 연결된 보조 PC에도 새 버전을 알려 같이 업데이트하게
+            try:
+                from . import server
+                server.announce_version()
+            except Exception:
+                pass
         if not self.update_timer.isActive():
             self.update_timer.start()
 

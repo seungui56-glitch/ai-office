@@ -1,5 +1,5 @@
 {
- "version": "2.5.0",
+ "version": "2.5.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "7cc6cd80826ac6264469204b69d2c1b78ad9a421ea6abcdbe0e92df9a5aca761",
+   "h": "3df43d4e13ae6655198538726befcfa51d362e36b3451e8b3528afa6d6b4de63",
    "n": 22
   },
   {
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "ccace9a4c62b81ae7a58d2b9bf63cb5e031ffb981ec3b8f6f0555bcc2afa2850",
-   "n": 82451
+   "h": "cf8c068a61346d9d1c22d39b3e4663cd33e0dca9dd3a5a70e544917fcb46c929",
+   "n": 83150
   },
   {
    "p": "fairy/eyewidget.py",
@@ -83,13 +83,18 @@
   },
   {
    "p": "fairy/hub.py",
-   "h": "de27c17eb95932ecbd496666ba5c91e08993ab8cbebfe24acde785fdd1a88b29",
-   "n": 6166
+   "h": "4c1093281e9f5f0df5960ad22fdf28600a6f4b21375b697800c81cf88d3e49ff",
+   "n": 6343
   },
   {
    "p": "fairy/limits.py",
    "h": "6fc876ee9c815911b328e90f845523604c3ae34e6ba4dc256917ba31807e78c5",
    "n": 3002
+  },
+  {
+   "p": "fairy/mirror.py",
+   "h": "8e2d641e354ce49f04082ba3877d6a4a5690005d03697363428e06f0e8400343",
+   "n": 5126
   },
   {
    "p": "fairy/nudge.py",
@@ -113,8 +118,8 @@
   },
   {
    "p": "fairy/remote.py",
-   "h": "9eeec44fa2b4d241e6e7786ff2c14386708ea7883da73e0e21c500267431d7f1",
-   "n": 3234
+   "h": "308412501f54cedcc704f4407c05df90184254531d5add6ff3cd58d97ef0f0af",
+   "n": 3868
   },
   {
    "p": "fairy/router.py",
@@ -123,8 +128,8 @@
   },
   {
    "p": "fairy/server.py",
-   "h": "33f4175403b3dc192218de62b57cc9267e9f029ae3030015faf926a499b0808b",
-   "n": 14494
+   "h": "faa88b47df37b15f2857d10f625a5e23b4314193a4833d70ff426af5d10dc1ae",
+   "n": 15595
   },
   {
    "p": "fairy/skills.py",
@@ -153,8 +158,8 @@
   },
   {
    "p": "fairy/updater.py",
-   "h": "9ea8bbd17638fdb16d0ed40d79344872493f2f592803c65f0b83350af3b6b06c",
-   "n": 5595
+   "h": "1f7a4aa3d7606d5dd5375376359e3b4b5613e3bdab322b007b9f831b85c9cb2c",
+   "n": 7888
   },
   {
    "p": "fairy/vault.py",

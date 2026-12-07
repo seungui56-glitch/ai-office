@@ -311,6 +311,8 @@ async def api_events(request: Request):
     async def gen():
         try:
             yield "retry: 3000\n\n"
+            from . import updater
+            yield f"data: {json.dumps({'type': 'ver', 'v': updater.disk_version()})}\n\n"   # 접속하자마자 본체 버전을 알린다
             while not await request.is_disconnected():
                 try:
                     msg = await asyncio.wait_for(q.get(), timeout=20)
@@ -322,6 +324,30 @@ async def api_events(request: Request):
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/update/manifest")
+def api_update_manifest():
+    """보조 PC 업데이트용: 본체에 깔린 파일 목록 (보조 PC는 GitHub 대신 여기서 받아 본체와 같은 버전이 된다)."""
+    from . import updater
+    return JSONResponse(updater.local_manifest())
+
+
+@app.get("/api/update/file")
+def api_update_file(p: str = ""):
+    from fastapi.responses import Response
+    from . import updater
+    b = updater.local_file(p)
+    if b is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return Response(b, media_type="application/octet-stream")
+
+
+def announce_version() -> None:
+    """본체 버전을 연결된 기기에 알린다 (새 버전을 받았을 때) → 보조 PC가 바로 따라 업데이트한다."""
+    from . import updater
+    if _loop_ref and clients:
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "ver", "v": updater.disk_version()})
 
 
 @app.get("/fairy-proof")
