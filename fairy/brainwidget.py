@@ -17,12 +17,12 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
-from . import graph, office, pulse
+from . import graph, office, pilot, pulse
 
 RAD = np.array([1.0, 0.80, 1.22])            # 뇌 타원체 반지름 (좌우, 상하, 앞뒤)
 KIND_COL = {"core": "#ffffff", "note": "#9cc2ff", "daily": "#5f86d8", "self": "#e8f0ff", "lesson": "#ffd166",
-            "staff": "#2fb7c9", "job": "#ff8fb1", "ask": "#7dffd9", "act": "#c9a6ff"}
-KIND_KO = {"note": "노트", "daily": "하루 기록", "self": "Fairy의 기억", "lesson": "배운 것", "staff": "직원", "job": "업무", "core": "CEO"}
+            "staff": "#2fb7c9", "job": "#ff8fb1", "app": "#7dffb0", "ask": "#7dffd9", "act": "#c9a6ff"}
+KIND_KO = {"note": "노트", "daily": "하루 기록", "self": "Fairy의 기억", "lesson": "배운 것", "staff": "직원", "job": "업무", "core": "CEO", "app": "연결된 앱"}
 
 
 def _rng(key: str) -> random.Random:
@@ -190,6 +190,10 @@ class BrainWidget(QWidget):
         elif kind == "note":
             self.flash.append(d["title"]); self.reload_timer.start()
             self.say(("새 지식 생성: " if d["created"] else "지식 보강: ") + d["title"], "#ffd166")
+        elif kind == "pilot":
+            self.fire("fairy", "a:" + d["app"].lower(), heat=1.2, col="#7dffb0"); self.say(f"{d['app']} 조종 {d['n']}: {d['say']}", "#7dffb0")
+        elif kind == "pilot_done":
+            self.fire("a:" + d["app"].lower(), "fairy", col="#ffffff"); self.say(d["say"], "#ffffff")
         elif kind == "answer":
             self.thinking = False; self.hold.pop("fairy", None)
             self.fire("fairy", "ask", col="#ffffff"); self.say("◀ 응답 완료", "#ffffff")
@@ -223,8 +227,10 @@ class BrainWidget(QWidget):
         self._simulate()
         # 직원이 지금 하는 일 (오피스가 알려 주는 실제 상태)
         live = dict(office.live)
-        for k in [k for k in self.hold if k.startswith("s:")]:
+        for k in [k for k in self.hold if k.startswith(("s:", "a:"))]:
             self.hold.pop(k)
+        for app, what in dict(pilot.live).items():
+            self.hold["a:" + app.lower()] = what
         for sid, what in live.items():
             if sid == "ceo":
                 self.hold["fairy"] = what
@@ -379,7 +385,7 @@ class BrainWidget(QWidget):
                     continue
                 r = 13 * s
             else:
-                r = ({"staff": 6.5, "job": 6, "lesson": 4.2, "self": 4.6}.get(m["kind"], 3.2) + 1.1 * math.sqrt(self.deg[k])) * s * (.8 + .2 * self.zoom)
+                r = ({"staff": 6.5, "job": 6, "app": 7, "lesson": 4.2, "self": 4.6}.get(m["kind"], 3.2) + 1.1 * math.sqrt(self.deg[k])) * s * (.8 + .2 * self.zoom)
             col = QColor(m["tint"] or KIND_COL.get(m["kind"], "#9cc2ff"))
             x, y = float(sx[k]), float(sy[k])
             if h > .08:
@@ -393,7 +399,7 @@ class BrainWidget(QWidget):
             p.setBrush(body); p.drawEllipse(QPointF(x, y), r, r)
             if self.hide_core and (x - W / 2) ** 2 + (y - H / 2) ** 2 < (self.core_px + 6) ** 2:
                 continue
-            if k == self._hover or h > .35 or m["id"] in self.hold or (k in top and near > .45) or m["kind"] in ("staff", "job"):
+            if k == self._hover or h > .35 or m["id"] in self.hold or (k in top and near > .45) or m["kind"] in ("staff", "job", "app"):
                 labels.append((h + (2 if k == self._hover else 0), x, y, r, m, near))
         for nid, t in self.tmp.items():
             x, y, s = scr(nid); col = QColor(KIND_COL[t["kind"]])

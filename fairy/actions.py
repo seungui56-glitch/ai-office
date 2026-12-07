@@ -109,6 +109,27 @@ def launch_app(a):
     return {"ok": False, "say": f"'{name}'은(는) 등록되지 않았거나 실행에 실패했습니다. 설정 탭에서 프로그램을 등록해 주십시오."}
 
 
+def app_task(a):
+    """연결된 앱을 켜고 화면을 보면서 마우스·키보드로 직접 작업한다 (시간이 걸려 뒤에서 진행, 끝나면 보고)."""
+    from . import pilot
+    kind, real, _ = store.resolve_app(a.get("name", ""))
+    if kind != "app":
+        return {"ok": False, "say": f"'{a.get('name', '')}'은(는) 연결된 앱이 아닙니다. 앱 탭에서 먼저 연결해 주십시오."}
+    if not str(a.get("task") or "").strip():
+        return {"ok": False, "say": "그 앱에서 무엇을 할지 알려 주십시오."}
+    if pilot.busy():
+        return {"ok": False, "say": "이미 다른 화면 조종 작업이 진행 중입니다."}
+    import threading
+    threading.Thread(target=pilot.run, args=(real, str(a["task"])), daemon=True).start()
+    return {"ok": True, "say": f"{real}을(를) 열어 직접 조작하겠습니다. 멈추려면 '조종 중지'라고 하시거나 마우스를 화면 왼쪽 위 구석으로 밀어 주십시오."}
+
+
+def app_stop(a):
+    from . import pilot
+    pilot.stop()
+    return {"ok": True, "say": "화면 조종을 중지합니다."}
+
+
 def open_url(a):
     ok = store.open_url(a.get("url", ""))
     return {"ok": ok, "say": "페이지를 열었습니다." if ok else "열 수 없는 주소입니다."}
@@ -223,9 +244,9 @@ def remove_app(a):
 ACTIONS = {f.__name__: f for f in (
     add_event, list_events, delete_event, add_task, list_tasks, complete_task, save_note, memo, read_note,
     search_notes, launch_app, open_url, work_start, work_stop, work_report, remember, learn_shortcut,
-    next_action, office_order, office_answer, office_status, register_app, remove_app)}
+    next_action, app_task, app_stop, office_order, office_answer, office_status, register_app, remove_app)}
 USER_ONLY = {"register_app", "remove_app"}
-SHORTCUT_SAFE = set(ACTIONS) - USER_ONLY - {"learn_shortcut", "delete_event", "office_order", "office_answer"}
+SHORTCUT_SAFE = set(ACTIONS) - USER_ONLY - {"learn_shortcut", "delete_event", "office_order", "office_answer", "app_task"}
 
 
 def execute(action: str, args: dict | None = None, from_ai: bool = False) -> dict:

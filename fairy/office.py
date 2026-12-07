@@ -71,7 +71,7 @@ def company(s: dict, cid: str | None = None) -> dict:
 
 
 def slots_of(c: dict) -> int:
-    return min(8, 3 + level_of(c["xp"]) - 1)
+    return min(10, 5 + level_of(c["xp"]) - 1)        # Lv.1부터 2명은 더 뽑을 수 있다
 
 
 def switch(cid: str) -> bool:
@@ -618,7 +618,7 @@ def _process(job: dict) -> None:
     _report(jid, "Fairy", summ, "final")
     say = f"{T}, '{job['title']}' 업무를 마쳤습니다. {summ}"
     if after > before:
-        say += f" 회사가 레벨 {after}, {TITLES[after - 1]}(으)로 성장했습니다. 직원을 {min(8, 3 + after - 1)}명까지 둘 수 있습니다."
+        say += f" 회사가 레벨 {after}, {TITLES[after - 1]}(으)로 성장했습니다. 직원을 {min(10, 5 + after - 1)}명까지 둘 수 있습니다."
     _notify("done", job=jid, text=say, level_up=after > before)
 
 

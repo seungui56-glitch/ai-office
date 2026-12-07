@@ -9,3 +9,6 @@ fastapi>=0.110
 uvicorn>=0.29
 cryptography>=42
 tzdata; sys_platform == "win32"
+pyautogui
+pyperclip
+Pillow

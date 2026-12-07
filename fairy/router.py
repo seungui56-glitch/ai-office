@@ -112,6 +112,12 @@ def route(text: str) -> list[dict] | None:
     if m:
         return [_cmd("search_notes", query=_title(m.group(1)))]
 
+    # 연결된 앱을 직접 조종: "anime brain에서 새 프로젝트 만들어줘"
+    if re.search(r"^(조종|화면\s*조종|조작)\s*(중지|멈춰|그만|정지)", c):
+        return [_cmd("app_stop")]
+    m = re.search(r"^(.+?)\s*(?:에서|으로|로)\s+(.{2,})$", t, re.S)
+    if m and store.resolve_app(m.group(1).strip())[0] == "app" and not re.fullmatch(r"(켜|실행|열어|띄워)\S*", m.group(2).strip()):
+        return [_cmd("app_task", name=store.resolve_app(m.group(1).strip())[1], task=m.group(2).strip())]
     # 프로그램 실행
     m = re.search(r"^(.+?)\s*(?:을|를|좀)?\s*(켜|실행|열어|띄워|틀어|시작해)" + _POLITE, t)
     if m:

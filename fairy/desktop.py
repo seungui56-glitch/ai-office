@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import __version__, actions, brain, config, core, hub, nudge, office, skills, store, telegram, timeparse, tunnel, updater, vault, voice
+from . import __version__, actions, brain, config, core, hub, nudge, office, pilot, skills, store, telegram, timeparse, tunnel, updater, vault, voice
 from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
@@ -70,6 +70,8 @@ class Bridge(QObject):
     spoken = Signal()
     refreshed = Signal(dict)
     office = Signal(str, object)
+    pilot = Signal(str, object)
+    apps = Signal(list)
 
 
 def staff_icon(tint: str, busy: bool, size=44) -> QIcon:
@@ -318,6 +320,7 @@ class Main(QWidget):
 
         self._build_office()
         self.brain_tab = QWidget(); self.tabs.addTab(self.brain_tab, "뇌")     # 좁은 창에서만: 넓은 창은 왼쪽 무대가 뇌
+        self._build_apps()
 
         # 설정
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
@@ -410,6 +413,103 @@ class Main(QWidget):
         hire = QPushButton("직원 채용"); hire.clicked.connect(self._hire)
         row.addWidget(self.o_answer, 1); row.addWidget(self.o_stop); row.addWidget(self.o_retry); row.addWidget(hire); v.addLayout(row)
         self.tabs.addTab(w, "오피스")
+
+    # ── 연결된 앱: 켜고, 화면을 보며 직접 조종 ──
+    def _build_apps(self):
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(0, 10, 0, 0); v.setSpacing(8)
+        l = QLabel("연결된 앱 — Fairy가 켜고, 화면을 보면서 마우스·키보드로 직접 작업합니다"); l.setObjectName("dim"); l.setWordWrap(True); v.addWidget(l)
+        self.a_list = QListWidget(); self.a_list.currentItemChanged.connect(lambda *_: self._app_sel()); v.addWidget(self.a_list, 3)
+        row = QHBoxLayout()
+        for text, fn in (("바탕화면에서 찾기", self._app_desktop), ("파일로 연결", lambda: self._app_pick(False)), ("폴더로 연결", lambda: self._app_pick(True))):
+            b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
+        v.addLayout(row)
+        row = QHBoxLayout(); self.a_run = QPushButton("켜기"); self.a_run.clicked.connect(lambda: self._app_do("launch_app"))
+        self.a_win = QLineEdit(); self.a_win.setPlaceholderText("창 제목에 들어가는 말 (비우면 앱 이름)"); self.a_win.editingFinished.connect(self._app_window)
+        self.a_del = QPushButton("연결 해제"); self.a_del.clicked.connect(lambda: self._app_do("remove_app"))
+        row.addWidget(self.a_run); row.addWidget(self.a_win, 1); row.addWidget(self.a_del); v.addLayout(row)
+        row = QHBoxLayout(); self.a_task = QLineEdit(); self.a_task.setPlaceholderText("이 앱에서 시킬 작업 — Enter (예: 새 프로젝트를 만들고 이름을 test로 저장)")
+        self.a_task.returnPressed.connect(self._app_task); go = QPushButton("조종 시작"); go.setObjectName("primary"); go.clicked.connect(self._app_task)
+        self.a_stop = QPushButton("조종 중지"); self.a_stop.clicked.connect(pilot.stop)
+        row.addWidget(self.a_task, 1); row.addWidget(go); row.addWidget(self.a_stop); v.addLayout(row)
+        self.a_log = QListWidget(); v.addWidget(self.a_log, 3)
+        l = QLabel("멈추기: '조종 중지' 버튼 · \"조종 중지\"라고 말하기 · 마우스를 화면 왼쪽 위 구석으로 밀기. 대상 앱 창이 맨 앞일 때만 움직입니다."); l.setObjectName("dim"); l.setWordWrap(True); v.addWidget(l)
+        self.tabs.addTab(w, "앱")
+        self.b.pilot.connect(self._on_pilot); pilot.listeners.append(self.b.pilot.emit)
+        self.b.apps.connect(self._render_apps)
+        self.app_timer = QTimer(self); self.app_timer.timeout.connect(self._poll_apps); self.app_timer.start(3000); self._poll_apps()
+
+    def _poll_apps(self):
+        run_bg(lambda: self.b.apps.emit([(n, a, pilot.is_running(n, t)) for t in [pilot.windows()] for n, a in store.apps().items()]))
+
+    def _render_apps(self, rows):
+        cur = self.a_list.currentItem().data(Qt.UserRole) if self.a_list.currentItem() else None
+        self.a_list.blockSignals(True); self.a_list.clear()
+        for name, a, on in rows:
+            doing = pilot.live.get(name)
+            it = QListWidgetItem(f"{'●' if on else '○'}  {name}   ·   {'조종 중 — ' + doing if doing else '실행 중' if on else '꺼짐'}\n     {a['cmd']}")
+            it.setForeground(QColor("#7dffb0" if doing else "#eaf1ff" if on else "#9db4ea")); it.setData(Qt.UserRole, name); self.a_list.addItem(it)
+            if name == cur:
+                self.a_list.setCurrentItem(it)
+        if not rows:
+            self.a_list.addItem("아직 연결된 앱이 없습니다. '바탕화면에서 찾기'로 직접 만든 프로그램을 연결해 보세요")
+        elif not self.a_list.currentItem():
+            self.a_list.setCurrentRow(0)
+        self.a_list.blockSignals(False)
+        if not self.a_win.hasFocus():
+            self._app_sel()
+
+    def _app_name(self):
+        it = self.a_list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def _app_sel(self):
+        n = self._app_name()
+        self.a_win.setText(store.apps().get(n, {}).get("window", "") if n else "")
+
+    def _app_window(self):
+        n = self._app_name()
+        if n:
+            with config.LOCK:
+                a = store.apps(); a[n]["window"] = self.a_win.text().strip(); config.save_json("apps.json", a)
+
+    def _app_connect(self, name, path):
+        store.register_app(name, path); self.brain.reload_timer.start(); self._poll_apps(); self.refresh()
+        self.add_msg("fairy", f"'{name}'을(를) 연결했습니다. \"{name}에서 ○○ 해줘\"라고 하시면 직접 열어 작업하겠습니다.", "앱")
+
+    def _app_desktop(self):
+        from PySide6.QtWidgets import QInputDialog
+        items = store.desktop_items()
+        if not items:
+            return self.a_log.addItem("바탕화면에서 연결할 프로그램을 찾지 못했습니다. '파일로 연결'을 써 주세요")
+        labels = [f"{i['name']}   ({i['kind']})" for i in items]
+        pick, ok = QInputDialog.getItem(self, "바탕화면에서 찾기", "연결할 프로그램:", labels, 0, False)
+        if ok:
+            i = items[labels.index(pick)]; self._app_connect(i["name"], i["path"])
+
+    def _app_pick(self, folder):
+        p = QFileDialog.getExistingDirectory(self, "프로그램 폴더") if folder else QFileDialog.getOpenFileName(self, "실행 파일 또는 바로가기")[0]
+        if p:
+            self._app_connect(os.path.splitext(os.path.basename(p.rstrip("/\\")))[0], os.path.normpath(p))
+
+    def _app_do(self, action):
+        n = self._app_name()
+        if n:
+            run_bg(lambda: (actions.execute(action, {"name": n}), self._poll_apps(), self.refresh(), self.brain.reload_timer.start()))
+
+    def _app_task(self):
+        n, t = self._app_name(), self.a_task.text().strip()
+        if n and t:
+            self.a_task.clear(); r = actions.execute("app_task", {"name": n, "task": t}); self.a_log.addItem(r["say"]); self.a_log.scrollToBottom()
+
+    def _on_pilot(self, kind, d):
+        if kind == "step":
+            self.a_log.addItem(f"{d['n']}.  {d['say']}"); self.a_log.scrollToBottom(); self.set_status(f"{d['app']} 조종 중")
+        else:
+            self.a_log.addItem(("✓ " if d["ok"] else "■ ") + d["say"]); self.a_log.scrollToBottom()
+            self.add_msg("fairy", d["say"], "앱 조종"); self.mini.say(d["say"]); hub.notify(d["say"])
+            if not self.busy:
+                self.speak(d["say"])
+        self._poll_apps()
 
     def _render_office(self):
         o = office.summary(); self.o_state = o
@@ -516,7 +616,9 @@ class Main(QWidget):
             return
         desc, _ = QInputDialog.getText(self, "직원 채용", "맡길 분야를 한 줄로:")
         ok, msg = office.hire(name, role or "담당자", desc)
-        self.add_msg("fairy", msg, "오피스"); self.office_timer.start()
+        from PySide6.QtWidgets import QMessageBox
+        (QMessageBox.information if ok else QMessageBox.warning)(self, "직원 채용", msg)        # 결과를 오피스 화면에서 바로 알린다
+        self.add_msg("fairy", msg, "오피스"); self._render_office()
 
     def _new_company(self):
         from PySide6.QtWidgets import QInputDialog

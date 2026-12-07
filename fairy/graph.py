@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import config, vault
+from . import config, store, vault
 
 MAX_NODES = 420
 _TAGS = re.compile(r"^tags:\s*\[([^\]]*)\]", re.M)
@@ -49,6 +49,9 @@ def build() -> dict:
             texts[nid] = p.read_text(encoding="utf-8")
         except OSError:
             texts[nid] = ""
+    for name, a in store.apps().items():                 # 연결된 앱
+        nodes["a:" + name.lower()] = {"id": "a:" + name.lower(), "label": name, "kind": "app", "path": "", "tint": "", "sub": a.get("desc", "")}
+        index.setdefault(name.lower(), "a:" + name.lower())
     for j in st["jobs"]:
         if j["status"] in ("queued", "running", "waiting", "review"):
             nid = "j:" + j["id"]
@@ -58,7 +61,7 @@ def build() -> dict:
         for l in vault.LINK.findall(text):
             link(nid, index.get(l.strip().lower(), ""))
     for nid, n in nodes.items():
-        if n["kind"] in ("self", "staff", "job"):
+        if n["kind"] in ("self", "staff", "job", "app"):
             link(nid, "fairy")
     for j in st["jobs"]:
         for stp in j["steps"]:

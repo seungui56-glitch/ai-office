@@ -1,5 +1,5 @@
 {
- "version": "2.0.0",
+ "version": "2.1.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "b75054490b7f59b533e71de2098dbe69b1626902104df2134e12467a15ebda41",
-   "n": 10422
+   "h": "eeef3dfc2a434ea61bcac5077f6ca7ac7bc177647e53f0b4b87925f853895c1a",
+   "n": 11595
   },
   {
    "p": "debug.bat",
@@ -23,13 +23,13 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "ffb3a541d6d590ae2369dd022dda48d20ad3fb31006feaa01661f9985cc35e20",
+   "h": "5f26eddac90165a98630d94bb8e5f5206fa1e2e231a940c600ef0c2065ab25a7",
    "n": 22
   },
   {
    "p": "fairy/actions.py",
-   "h": "de108fdbe128aa60ad6fb39e929982e11fd2d9e0a046069277057c271eda9386",
-   "n": 11678
+   "h": "d0657ea613ffab747bb68deba2b14086cbd2ea76bc7fb3a830a59f39f47d4bf1",
+   "n": 12824
   },
   {
    "p": "fairy/applogin.py",
@@ -38,13 +38,13 @@
   },
   {
    "p": "fairy/brain.py",
-   "h": "c8693bcaf6c534fe91d536d9f7543e64c258a6411d9523e4e510c61c025816cd",
-   "n": 19986
+   "h": "53459d63906cd0ffcf83df203c1ecb5cea3341f12a48d17bd7c2564652c12f29",
+   "n": 20381
   },
   {
    "p": "fairy/brainwidget.py",
-   "h": "d2ef720bd51f53f080bfbae1eac6b91d0c4fce3e2df359dfec6346766b0a9ca3",
-   "n": 24394
+   "h": "82e36704e641c668a49c4941acf4c56fe0b95fccda66f76924e51b809409b353",
+   "n": 24880
   },
   {
    "p": "fairy/config.py",
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "67210e849d79612f9e378ea2a7156e0f16bcfd6690ec213c0e56171a247f2fcb",
-   "n": 63704
+   "h": "9c41f7e2750986f8b87bd147f5872a14b6a4480cb63fa5aae6b9a4f5896d5bcf",
+   "n": 70334
   },
   {
    "p": "fairy/eyewidget.py",
@@ -78,8 +78,8 @@
   },
   {
    "p": "fairy/graph.py",
-   "h": "db65ee217a6e569eafd7281178f25e8679debe657c90af206e68fb2538c40c63",
-   "n": 4024
+   "h": "47ebf8498a063f49d8a78b3c808d697335b738a4f1569e839ee2ee2f223df23a",
+   "n": 4316
   },
   {
    "p": "fairy/hub.py",
@@ -98,18 +98,23 @@
   },
   {
    "p": "fairy/office.py",
-   "h": "a3ad5b69d1a423cf510a66d41b2b36172d72df4d491cb20414888b07b1345625",
-   "n": 34790
+   "h": "6ae1a5be0df68608671bda36a3150a97ff2b0b19a915f36f51a49f84e35d6aeb",
+   "n": 34842
+  },
+  {
+   "p": "fairy/pilot.py",
+   "h": "60818391596a942930e5d52dfae7329457ec8d295b4b533abb831b510f1e419b",
+   "n": 11223
   },
   {
    "p": "fairy/pulse.py",
-   "h": "6d40d58cef9a5d95e3581be9ca457a50723cea5201f82f8738bb46dc753ef611",
-   "n": 1077
+   "h": "9ed1d9aa9618758d234496afa75f6bbb32f0c2034930e383f7845cfba2c7f56c",
+   "n": 1132
   },
   {
    "p": "fairy/router.py",
-   "h": "10a5d5ef70d48636b476249288d781ec1118c812fb05756a7a91b726fd32b5a8",
-   "n": 7809
+   "h": "c1840dc1812a6324813a320d99ab223a476319037d9128f942f1bd8282ce1667",
+   "n": 8339
   },
   {
    "p": "fairy/server.py",
@@ -123,8 +128,8 @@
   },
   {
    "p": "fairy/store.py",
-   "h": "b521eccf4f2084011f6857ef56700e7347426f1dfc023cc7d8678377b8ddb344",
-   "n": 11210
+   "h": "f07deb280b993e9d95e4da8b2934383a204162f0d2e175d4bc450ad6a56f27ca",
+   "n": 13537
   },
   {
    "p": "fairy/telegram.py",
@@ -163,8 +168,8 @@
   },
   {
    "p": "requirements.txt",
-   "h": "f84b9661adfce6e8efbb93b7e8b32062bd3acdaf5902810b38080bf22e219a83",
-   "n": 208
+   "h": "277a47816cefc63501a261c4f42c2ff81d256556409053284d2fc9cb79d710c3",
+   "n": 235
   },
   {
    "p": "run.py",

@@ -127,7 +127,8 @@ def test_office_and_graph():
     g = graph.build(); kinds = {n["kind"] for n in g["nodes"]}
     assert {"core", "note", "staff", "lesson"} <= kinds and g["edges"]
     assert "경쟁사 분석" in vault.related("경쟁사 분석을 정리해줘")
-    ok, _ = office.hire("새직원", "마케터"); assert not ok                # Lv.1은 3명까지
+    assert office.hire("넷째", "마케터")[0] and office.hire("다섯째", "번역가")[0]   # Lv.1에서도 5명까지 채용
+    ok, _ = office.hire("새직원", "마케터"); assert not ok
     for _ in range(2):
         office.order("추가 업무", "x")
     for _ in range(100):
@@ -234,3 +235,32 @@ def test_office_extras(tmp_path, monkeypatch):
 def core_handle(text):
     from fairy import core
     return core.handle(text)
+
+
+def test_apps_and_pilot(tmp_path, monkeypatch):
+    """연결된 앱: 바탕화면에서 찾기 → 연결 → 화면을 보며 조종 (눈·판단·손은 가짜로 바꿔 흐름만 확인)."""
+    from fairy import pilot, graph
+    home = tmp_path / "home"; app = home / "Desktop" / "anime brain"; app.mkdir(parents=True)
+    (app / "start.bat").write_text("echo"); (app / "uninstall.exe").write_text(""); (home / "Desktop" / "memo.txt").write_text("")
+    monkeypatch.setenv("HOME", str(home)); monkeypatch.setenv("USERPROFILE", str(home))
+    items = store.desktop_items()
+    assert [i["name"] for i in items] == ["anime brain"] and items[0]["kind"] == "폴더"
+    store.register_app("anime brain", items[0]["path"])
+    a = store.apps()["anime brain"]; assert a["cmd"].endswith("start.bat") and a["folder"] == str(app)
+    r = router.route("anime brain에서 새 프로젝트 만들어줘")[0]
+    assert r["action"] == "app_task" and r["args"] == {"name": "anime brain", "task": "새 프로젝트 만들어줘"}
+    assert act("anime brain 켜줘") == "launch_app" and act("조종 중지") == "app_stop"
+    assert any(n["kind"] == "app" for n in graph.build()["nodes"])
+
+    monkeypatch.setattr(pilot, "is_running", lambda name, titles=None: True)
+    plan = iter([{"action": "click", "x": 100, "y": 50, "say": "새 프로젝트 버튼을 누릅니다"}, {"action": "type", "text": "테스트", "say": "이름을 입력합니다"},
+                 {"action": "key", "keys": "enter", "say": "확인"}, {"action": "done", "say": "새 프로젝트를 만들었습니다."}])
+    done, seen = [], []
+    pilot.listeners.append(lambda k, d: seen.append((k, d.get("say"))))
+    out = pilot.run("anime brain", "새 프로젝트 만들기", see=lambda p: 2.0, think=lambda s, p, f: next(plan),
+                    act=lambda d, scale: done.append((d["action"], scale)), focus_fn=lambda n: True)
+    assert out["ok"] and out["steps"] == 4 and done == [("click", 2.0), ("type", 2.0), ("key", 2.0)] and seen[-1][0] == "done"
+    # 대상 창이 앞에 없으면 손대지 않는다 / 등록되지 않은 앱은 거부
+    out = pilot.run("anime brain", "x", see=lambda p: 1.0, think=lambda *a: {"action": "click"}, act=lambda *a: done.append("bad"), focus_fn=lambda n: False)
+    assert not out["ok"] and "bad" not in done
+    assert not pilot.run("없는앱", "x")["ok"] and not pilot.busy()

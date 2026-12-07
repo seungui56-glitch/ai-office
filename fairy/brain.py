@@ -110,6 +110,9 @@ TOOLS = [
           {"phrase": {"type": "string", "description": "사용자가 말한 표현 그대로"},
            "commands": {"type": "array", "items": {"type": "object", "properties": {
                "action": S, "args": {"type": "object"}}, "required": ["action"]}}}, ("phrase", "commands")),
+    _tool("app_task", "연결된 앱(사용자가 등록한 프로그램)을 켜고, 화면을 보면서 마우스·키보드로 직접 조작해 작업한다. "
+          "사용자가 특정 앱 안에서 무언가 해 달라고 할 때 쓴다. task에 할 일을 구체적으로 적는다. 뒤에서 진행되고 끝나면 보고된다.",
+          {"name": S, "task": S}, ("name", "task")),
     _tool("office_order", "여러 단계가 필요하거나 파일·코드를 실제로 만들어야 하는 큰 일을 오피스 직원들에게 맡긴다. "
           "당신(CEO)이 배분·검토하며, 끝나면 자동으로 보고된다. detail에 요구사항을 빠짐없이 적는다. folder는 작업할 폴더 경로(선택). "
           "staff는 특정 직원 이름을 지정할 때만(선택). 여러 직원의 의견이 필요한 일은 meeting을 \"yes\"로 주면 회의 후 나눠 진행한다(선택).",

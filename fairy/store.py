@@ -178,10 +178,54 @@ def apps() -> dict:
     return load_json("apps.json", {})
 
 
+RUNNERS = ("start.bat", "run.bat", "launch.bat", "start.cmd", "run.py", "main.py", "app.py")
+
+
+def guess_launch(path: str) -> str:
+    """폴더를 연결하면 그 안에서 실행할 것을 찾는다: 시작 스크립트 → exe → 파이썬 진입점. 못 찾으면 폴더 자체."""
+    if not os.path.isdir(path):
+        return path
+    names = {n.lower(): n for n in os.listdir(path)}
+    for r in RUNNERS[:4]:
+        if r in names:
+            return os.path.join(path, names[r])
+    for low, n in sorted(names.items()):
+        if low.endswith(".exe") and not re.search(r"unins|setup|install|update|crash", low):
+            return os.path.join(path, n)
+    for r in RUNNERS[4:]:
+        if r in names:
+            return os.path.join(path, names[r])
+    return path
+
+
+def desktop_items() -> list[dict]:
+    """바탕화면에 있는 프로그램·바로가기·폴더 (연결 후보)."""
+    home = os.path.expanduser("~"); out, seen = [], set()
+    roots = [os.path.join(home, "Desktop"), os.path.join(home, "OneDrive", "Desktop"), os.path.join(home, "바탕 화면"),
+             os.path.join(os.environ.get("PUBLIC", ""), "Desktop") if os.environ.get("PUBLIC") else ""]
+    for d in roots:
+        if not d or not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            p = os.path.join(d, n); stem, ext = os.path.splitext(n)
+            if n.startswith(".") or n.lower() == "desktop.ini":
+                continue
+            if os.path.isdir(p):
+                item = {"name": n, "path": p, "kind": "폴더"}
+            elif ext.lower() in (".lnk", ".exe", ".bat", ".cmd", ".url", ".py", ".app", ".desktop", ".sh"):
+                item = {"name": stem, "path": p, "kind": "바로가기" if ext.lower() in (".lnk", ".url") else "프로그램"}
+            else:
+                continue
+            if item["name"].lower() not in seen:
+                seen.add(item["name"].lower()); out.append(item)
+    return out
+
+
 def register_app(name: str, cmd: str, desc: str = "") -> dict:
     with LOCK:
         a = apps()
-        a[name.strip()] = {"cmd": cmd.strip(), "desc": desc.strip()}
+        folder = cmd.strip() if os.path.isdir(cmd.strip()) else os.path.dirname(cmd.strip()) if os.path.isfile(cmd.strip()) else ""
+        a[name.strip()] = {"cmd": guess_launch(cmd.strip()), "desc": desc.strip(), "folder": folder, "window": ""}
         save_json("apps.json", a)
     return a
 
@@ -220,7 +264,8 @@ def launch(name: str, args: list[str] | None = None) -> tuple[bool, str]:
     try:
         if os.path.exists(target):  # 경로 하나만 등록한 경우: OS 기본 방식으로 연다
             if _SYS == "Windows" and not args:
-                os.startfile(target)  # type: ignore[attr-defined]
+                wd = target if os.path.isdir(target) else os.path.dirname(target)
+                os.startfile(target, cwd=wd) if target.lower().endswith((".bat", ".cmd", ".exe", ".py")) else os.startfile(target)  # type: ignore[attr-defined]
                 return True, real
             argv = [target]
             if _SYS == "Darwin" and (target.endswith(".app") or not os.access(target, os.X_OK)):
