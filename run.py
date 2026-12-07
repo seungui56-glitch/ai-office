@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import os
+import platform
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -28,6 +32,36 @@ def lan_ip() -> str:
         return "127.0.0.1"
     finally:
         s.close()
+
+
+def find_browser() -> str | None:
+    """창을 띄우는 데 쓸 Chrome/Edge 실행 파일 (주소창·탭 없는 '앱 창' 모드를 지원하는 브라우저)."""
+    sysname = platform.system()
+    if sysname == "Windows":
+        roots = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        rels = [r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"]
+        cands = [os.path.join(r, rel) for rel in rels for r in roots if r]
+    elif sysname == "Darwin":
+        cands = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+    else:
+        cands = [shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")]
+    return next((c for c in cands if c and os.path.exists(c)), None)
+
+
+def open_window(url: str) -> None:
+    """Fairy 전용 창을 연다. 브라우저 탭이 아니라 독립된 프로그램 창으로 뜬다."""
+    exe = find_browser()
+    if not exe:
+        webbrowser.open(url)
+        return
+    profile = config.STATE / "window"  # 전용 프로필: 평소 쓰는 브라우저와 섞이지 않고 마이크 허용도 따로 기억한다
+    cmd = [exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1280,860", "--no-first-run",
+           "--no-default-browser-check", "--disable-features=Translate"]
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        webbrowser.open(url)
 
 
 def port_open(port: int) -> bool:
@@ -68,7 +102,7 @@ def main():
     ap = argparse.ArgumentParser(description="Fairy — 개인 AI 비서")
     ap.add_argument("--lan", action="store_true", help="휴대폰 등 같은 네트워크 기기에서 접속 허용")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--no-browser", action="store_true", help="창을 띄우지 않고 백그라운드로만 실행")
     a = ap.parse_args()
 
     config.ensure_dirs()
@@ -76,7 +110,7 @@ def main():
         sys.stdout = sys.stderr = open(config.STATE / "fairy.log", "a", encoding="utf-8", buffering=1)
     if not a.lan and port_open(a.port):  # 이미 켜져 있으면 화면만 다시 연다
         if not a.no_browser:
-            webbrowser.open(f"http://127.0.0.1:{a.port}")
+            open_window(f"http://127.0.0.1:{a.port}")
         return
     kw = dict(host="127.0.0.1", port=a.port, log_level="warning")
     local = f"http://127.0.0.1:{a.port}"
@@ -94,7 +128,7 @@ def main():
         print(f"  주소:    {local}")
     print("  종료: Ctrl+C\n")
     if not a.no_browser:
-        threading.Timer(1.2, lambda: webbrowser.open(local)).start()
+        threading.Timer(1.2, lambda: open_window(local)).start()
     uvicorn.run("fairy.server:app", **kw)
 
 
