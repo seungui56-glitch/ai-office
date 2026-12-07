@@ -34,6 +34,11 @@ class EyeWidget(QWidget):
         self.spin = 0.0
         self.wander = 45.0
         self.follow = follow_cursor
+        self.pad = 0.0            # 눈 둘레 여백(눈 반지름 대비). 음파를 그릴 자리
+        self.voice = 0.0          # 지금 말소리 크기 (0..1) — 말할 때 눈 둘레에 음파가 퍼진다
+        self.vl = 0.0             # 화면에 그리는, 부드럽게 따라가는 값
+        self.ripples: list[list[float]] = []   # 퍼져 나가는 음파 고리 [반지름, 세기]
+        self._last_ripple = 0.0
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.timer = QTimer(self)
@@ -45,6 +50,14 @@ class EyeWidget(QWidget):
             if m == "thinking":
                 self.spin = self.cur["dot_a"]
             self.mode = m
+
+    def place(self, rect):
+        """눈이 차지할 자리(rect)를 주면 음파 여백까지 넓혀 배치한다."""
+        r = QRectF(rect); m = r.width() * self.pad / 2
+        self.setGeometry(r.adjusted(-m, -m, m, m).toRect())
+
+    def speak_level(self, v: float):
+        self.voice = max(0.0, min(1.0, v))
 
     def pulse(self, v: float):
         self.level = max(self.level, min(1.0, v))
@@ -84,6 +97,16 @@ class EyeWidget(QWidget):
             f = abs(math.sin(s * 6))
             t["arrows"], t["flash"] = .6 + f * .4, f
             t["dot_a"], t["dot_r"] = 45.0, 1.0
+        if self.mode != "speaking":
+            self.voice = 0.0
+        a = 1 - math.exp(-dt * (28 if self.voice > self.vl else 7))
+        self.vl += (self.voice - self.vl) * a
+        if self.mode == "speaking" and self.voice > .32 and now - self._last_ripple > .16 + (1 - self.voice) * .25:
+            self.ripples.append([92.0, min(1.0, .45 + self.voice * .7)]); self._last_ripple = now
+        lim = 100 * (1 + self.pad)
+        for rp in self.ripples:
+            rp[0] += dt * (70 + 60 * rp[1]); rp[1] -= dt * .9
+        self.ripples = [rp for rp in self.ripples if rp[1] > 0 and rp[0] < lim][-14:]
         if now < self.blink_end:
             t["open"] = 0.0                                                # 깜빡임 = 렌즈가 닫혔다 열린다
 
@@ -115,8 +138,9 @@ class EyeWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.translate(self.width() / 2, self.height() / 2)
-        u = side / 200.0
-        p.scale(u, u)                                   # 이제 좌표계는 -100..100
+        u = side / (200.0 * (1 + self.pad))
+        p.scale(u, u)                                   # 이제 눈은 -100..100, 그 바깥은 음파 자리
+        self._waves(p)
 
         g = QRadialGradient(0, 0, 99)
         a = int(255 * min(1.0, .55 * (c["glow"] + c["flash"] * .3) / .55 * .55))
@@ -176,6 +200,48 @@ class EyeWidget(QWidget):
                 y += 1.7
         p.end()
 
+    def _waves(self, p: QPainter):
+        """말할 때 눈 둘레에 퍼지는 음파: 소리 크기만큼 출렁이는 파형 고리 + 바깥으로 번지는 물결."""
+        v = self.vl
+        if v < .015 and not self.ripples:
+            return
+        lim = 100 * (1 + self.pad)
+        room = max(6.0, lim - 96)
+        p.save(); p.setBrush(Qt.NoBrush)
+        for r, s in self.ripples:                                        # 번지는 물결
+            k = 1 - (r - 92) / max(1.0, lim - 92)
+            p.setPen(QPen(QColor(150, 210, 255, int(170 * s * k)), 1.2 + 1.6 * s * k))
+            p.drawEllipse(QPointF(0, 0), r, r)
+        if v >= .015:
+            t = time.perf_counter()
+            g = QRadialGradient(0, 0, 96 + room)                         # 소리 후광
+            g.setColorAt(.85, QColor(90, 180, 255, int(90 * v))); g.setColorAt(1, QColor(90, 180, 255, 0))
+            p.setPen(Qt.NoPen); p.setBrush(QBrush(g)); p.drawEllipse(QPointF(0, 0), 96 + room, 96 + room); p.setBrush(Qt.NoBrush)
+            for layer, (col, w, sp, ph) in enumerate(((QColor(125, 255, 217), 1.8, 2.6, 0.0), (QColor(160, 205, 255), 1.3, -1.9, 1.7),
+                                                      (QColor(235, 245, 255), 1.0, 3.7, 3.1))):
+                path = QPainterPath(); n = 144
+                for i in range(n + 1):
+                    th = i / n * math.tau
+                    wv = (math.sin(th * 6 + t * sp * 3 + ph) * .55 + math.sin(th * 11 - t * sp * 2.2 + ph * 2) * .3
+                          + math.sin(th * 17 + t * 5.1 + ph) * .15)
+                    rr = 95 + layer * 1.5 + v * room * .75 * (.5 + .5 * wv)
+                    pt = QPointF(math.cos(th) * rr, math.sin(th) * rr)
+                    path.moveTo(pt) if i == 0 else path.lineTo(pt)
+                col.setAlpha(int(255 * min(1.0, .25 + v) * (1 - layer * .25)))
+                p.setPen(QPen(col, w)); p.drawPath(path)
+        p.restore()
+
+    def mousePressEvent(self, e):
+        if not self._on_eye(e):
+            e.ignore()
+
+    def _on_eye(self, e) -> bool:
+        side = min(self.width(), self.height()) / (1 + self.pad)
+        q = e.position()
+        return math.hypot(q.x() - self.width() / 2, q.y() - self.height() / 2) <= side / 2
+
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+        if e.button() == Qt.LeftButton and self._on_eye(e):
             self.clicked.emit()
+        else:
+            e.ignore()

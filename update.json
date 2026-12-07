@@ -1,5 +1,5 @@
 {
- "version": "2.2.1",
+ "version": "2.2.2",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "e1daaf2930e06ea7b2cdb5a3ea162235dcf1b08f23d5838a48b33cbc5e9ad23e",
+   "h": "b68018cc4fe89354a2044d00a8055d5b43bc6025c2c1cc74c382404d842e24e8",
    "n": 22
   },
   {
@@ -63,13 +63,13 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "6a9c87f64b80900d8647601f4c8d1a801d8b9d769608d48dc029eb4c35ca2f0f",
-   "n": 75760
+   "h": "c7bd5df88dd5dbb68d4c4972123c04528c19849a241f7a6cb9b12d32d0b661bf",
+   "n": 78329
   },
   {
    "p": "fairy/eyewidget.py",
-   "h": "39775a2d3b73843b556bf558a9cd3bec0a40c08c8e7939c61dc2f2e1699bec72",
-   "n": 8287
+   "h": "3db89b67f987784de4b4645c68bbc37494c3244535a6eedd5eaed9d1dd5360a3",
+   "n": 11966
   },
   {
    "p": "fairy/gitwork.py",

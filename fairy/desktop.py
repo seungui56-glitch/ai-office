@@ -107,7 +107,7 @@ def eye_icon(size=64) -> QIcon:
 
 class Mini(QWidget):
     """미니 모드: 화면 구석에 붙어 떠 있는 눈. 끌어서 옮기면 가까운 모서리·가장자리에 달라붙는다."""
-    SIZE = 132
+    SIZE = 176                      # 눈 132px + 둘레 음파 자리
 
     def __init__(self, win):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
@@ -118,7 +118,7 @@ class Mini(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.resize(self.SIZE, self.SIZE)
         self.eye = EyeWidget(self)
-        self.eye.setGeometry(0, 0, self.SIZE, self.SIZE)
+        self.eye.setGeometry(0, 0, self.SIZE, self.SIZE); self.eye.pad = self.SIZE / 132 - 1
         self.eye.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.bubble = QLabel("", None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
         self.bubble.setObjectName("bubble"); self.bubble.setWordWrap(True); self.bubble.setAttribute(Qt.WA_TranslucentBackground)
@@ -251,6 +251,8 @@ class Main(QWidget):
         self.b.level.connect(lambda v: (self.eye.pulse(v), self.mini.eye.pulse(v)))
         self.b.vstate.connect(self.set_status); self.b.error.connect(lambda m: self.add_msg("fairy", m, "안내"))
         self.b.nudges.connect(self._on_nudges); self.b.audio.connect(self._on_audio); self.b.spoken.connect(self._done_speaking)
+        self._env: list[float] = []; self._voice_t0 = 0.0; self._decoder = None
+        self.voice_timer = QTimer(self); self.voice_timer.setInterval(30); self.voice_timer.timeout.connect(self._voice_tick)
         self.b.refreshed.connect(self._render)
         self.b.office.connect(self._on_office); office.listeners.append(self.b.office.emit)
         self.office_timer = QTimer(self); self.office_timer.setSingleShot(True); self.office_timer.setInterval(150)
@@ -272,6 +274,7 @@ class Main(QWidget):
         mini_btn.clicked.connect(lambda: self.set_mini(True))
         head.addWidget(self.brand); head.addWidget(self.status); head.addStretch(); head.addWidget(self.clock); head.addWidget(mini_btn)
         v.addLayout(head)
+        self.eye_gap = QWidget(); self.eye_gap.setFixedHeight(0); v.addWidget(self.eye_gap)   # 좁은 창: 큰 눈 아래로 탭을 내리는 자리
 
         self.tabs = QTabWidget(); self.tabs.setDocumentMode(True); self.tabs.currentChanged.connect(lambda _: (self._retarget(), self._layout()))
         v.addWidget(self.tabs, 1)
@@ -768,7 +771,7 @@ class Main(QWidget):
             self.tabs.tabBar().setStyleSheet("" if wide else "QTabBar::tab { padding: 9px 10px; }")
         if wide:
             side = min(h * .20, w * .12)                      # 눈은 뇌의 중심(=CEO Fairy)에 자리 잡는다
-            self.eye.setGeometry(QRectF(w * .26 - side / 2, h * .5 - side / 2, side, side).toRect())
+            self.eye.pad = .55; self.eye.place(QRectF(w * .26 - side / 2, h * .5 - side / 2, side, side))
             self.panel.setGeometry(QRectF(w * .52, m, w * .48 - m - 6, h - 2 * m).toRect())
             self.brain.setGeometry(0, 0, round(w * .52), h); self.brain.hide_core = True; self.brain.core_px = side / 2; self.brain.show(); self.brain.lower()
             gap = 0
@@ -777,7 +780,7 @@ class Main(QWidget):
             hero_eye = QRectF((w - side) / 2, 44, side, side)
             dock_eye = QRectF(w - 40 - m, 8, 40, 40)             # 접히면 머리줄 오른쪽 끝으로
             lerp = lambda a, b: QRect(*(round(getattr(a, f)() + (getattr(b, f)() - getattr(a, f)()) * t) for f in ("x", "y", "width", "height")))
-            self.eye.setGeometry(lerp(hero_eye, dock_eye))
+            self.eye.pad = .3 * (1 - t); self.eye.place(lerp(hero_eye, dock_eye))
             self.panel.setGeometry(m, 0, w - 2 * m, h - m)
             gap = round((hero_eye.bottom() - 26) * (1 - t))     # 패널의 탭 영역이 눈 아래로 내려가도록 위 여백을 준다
             if self.tabs.currentIndex() == 4:
@@ -787,7 +790,7 @@ class Main(QWidget):
                 self.brain.hide()
         self.panel.layout().setContentsMargins(0, m, 0, 0)
         self.panel.layout().setSpacing(8)
-        self.tabs.setContentsMargins(0, gap, 0, 0)
+        self.eye_gap.setFixedHeight(max(0, gap))
         self.eye.raise_()
         self.update()
 
@@ -890,12 +893,49 @@ class Main(QWidget):
         if self._playing != "…":                 # 그 사이에 중단됨
             self._cleanup(path); return
         self.set_eye("speaking"); self.set_status("말하는 중")
+        self._env, self._voice_t0 = [], time.perf_counter(); self.voice_timer.start()
         if path:
             self._playing = path
+            self._read_envelope(path)
             self.player.setSource(QUrl.fromLocalFile(path)); self.player.play()
         else:                                     # 온라인 음성 실패 → OS 기본 음성
             self._playing = "offline"
             run_bg(lambda: (voice.speak_offline(text), self.b.spoken.emit()))
+
+    ENV_MS = 25
+
+    def _read_envelope(self, path):
+        """음성 파일을 풀어 25ms마다의 소리 크기를 미리 구한다 → 재생 위치에 맞춰 음파가 실제 목소리대로 출렁인다."""
+        try:
+            from PySide6.QtMultimedia import QAudioDecoder, QAudioFormat
+        except ImportError:
+            return
+        dec = QAudioDecoder(self); fmt = QAudioFormat(); fmt.setSampleRate(16000); fmt.setChannelCount(1); fmt.setSampleFormat(QAudioFormat.Int16)
+        dec.setAudioFormat(fmt); dec.setSource(QUrl.fromLocalFile(path))
+        raw = bytearray(); env = self._env
+
+        def take():
+            while dec.bufferAvailable():
+                b = dec.read()
+                raw.extend(bytes(b.constData()) if hasattr(b, "constData") else b.data())
+                step = 16000 * self.ENV_MS // 1000 * 2
+                while len(raw) >= step:
+                    chunk = memoryview(bytes(raw[:step])).cast("h"); del raw[:step]
+                    rms = math.sqrt(sum(x * x for x in chunk[::4]) / max(1, len(chunk) // 4)) / 32768
+                    env.append(min(1.0, rms / .16))         # 보통 말소리(rms≈0.05~0.2)가 고리를 넉넉히 흔들도록
+        dec.bufferReady.connect(take)
+        dec.start(); self._decoder = dec
+
+    def _voice_tick(self):
+        if not self._playing or self.eye.mode != "speaking":
+            self.voice_timer.stop(); v = 0.0
+        elif self._playing not in ("…", "offline") and self._env and self.player.position() > 0:
+            i = self.player.position() // self.ENV_MS
+            v = self._env[i] if i < len(self._env) else 0.0
+        else:                                                                  # OS 기본 음성 등: 말 리듬을 흉내
+            s = time.perf_counter() - self._voice_t0
+            v = abs(math.sin(s * 9.3) * math.sin(s * 3.1 + 1)) * (.6 + .4 * abs(math.sin(s * 1.7)))
+        self.eye.speak_level(v); self.mini.eye.speak_level(v)
 
     def _play_state(self, st):
         if st == QMediaPlayer.StoppedState and self._playing not in ("", "…", "offline"):
