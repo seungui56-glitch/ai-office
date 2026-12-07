@@ -1,5 +1,5 @@
 {
- "version": "2.3.0",
+ "version": "2.3.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "19e31b247ff4dc90f786052e119f5816dd1bb09ef0f826fcecb9716352b9e97f",
-   "n": 13797
+   "h": "dc8404a9fb9696c57384efd3638f165eb4a4d4aeaa47568ed4ec1efb2b1c9c7b",
+   "n": 14453
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "0a92bc207fdd09403083db6abfbce6f45c5b0459310a7103d4952245eedc7ed5",
+   "h": "9de67178c9847e385564ceb17ad46292b05d1d6b794f97a12fbd9961d3ed27e1",
    "n": 22
   },
   {
@@ -83,8 +83,8 @@
   },
   {
    "p": "fairy/hub.py",
-   "h": "82668247a6cdfeef6bd9eec4a9d34b672a2ac5a5fa51c75843aa3c53aaa6a47b",
-   "n": 5830
+   "h": "de27c17eb95932ecbd496666ba5c91e08993ab8cbebfe24acde785fdd1a88b29",
+   "n": 6166
   },
   {
    "p": "fairy/limits.py",
@@ -113,8 +113,8 @@
   },
   {
    "p": "fairy/remote.py",
-   "h": "82331cee5a0f4e9c1856aaa0c6a04179f2c23e15b20bc9f3ce5a560e329fc35e",
-   "n": 2992
+   "h": "9eeec44fa2b4d241e6e7786ff2c14386708ea7883da73e0e21c500267431d7f1",
+   "n": 3234
   },
   {
    "p": "fairy/router.py",
@@ -123,8 +123,8 @@
   },
   {
    "p": "fairy/server.py",
-   "h": "561c9b0d8bde461c13d6dbbf2532d0f83df22466b3921905a8de7f4b09418bfb",
-   "n": 10707
+   "h": "a68c63172cacb38d62e6b9c8ea2ba5ceea4276ee3b042ecd69fc0b6d6220a2f4",
+   "n": 11201
   },
   {
    "p": "fairy/skills.py",
@@ -148,8 +148,8 @@
   },
   {
    "p": "fairy/tunnel.py",
-   "h": "dff0f725307b59a57c879359d2f3d4b4e4f37c462aef4d897146849edbae2bdd",
-   "n": 8285
+   "h": "65909bbdf7db860cde5231a73f68ebf5fe5d23b79584e9e0930358978b780080",
+   "n": 9122
   },
   {
    "p": "fairy/updater.py",
@@ -163,18 +163,18 @@
   },
   {
    "p": "fairy/voice.py",
-   "h": "de9bac3eae038691c691d4ee0dbf2bcabb75092b544016a00743ac86910cacfb",
-   "n": 7472
+   "h": "a951be25a46f635255f2cf621ba83cd326c8bad4ed4eaf65717ae6003f14eddb",
+   "n": 7784
   },
   {
    "p": "install.bat",
-   "h": "6a3cb707b0ad55ad7d4ea11fa49250e4818d1eed8059bd1478e4f4cd49a5a75b",
-   "n": 3303
+   "h": "9476756a5b8abd938afd793eff67d758a0108146305b808859ae4470bbcbbf7d",
+   "n": 4961
   },
   {
    "p": "requirements.txt",
-   "h": "277a47816cefc63501a261c4f42c2ff81d256556409053284d2fc9cb79d710c3",
-   "n": 235
+   "h": "47213a1aad155832dc2d7a1f4550cbd32fc480841477cbf379c16bf2535148b1",
+   "n": 215
   },
   {
    "p": "run.py",
@@ -185,6 +185,11 @@
    "p": "scripts/make_update.py",
    "h": "5756b8f842e71a1e822ed91a61fb9812b5690ec26404d1a6effa93fc0a303c90",
    "n": 838
+  },
+  {
+   "p": "scripts/setup_role.py",
+   "h": "7d3c584ef8de850b2c72ee30d2155a1e6b65b32e000b0f15ca67aad4a8369254",
+   "n": 3330
   },
   {
    "p": "start.bat",

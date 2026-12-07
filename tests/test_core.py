@@ -324,3 +324,21 @@ def test_model_fallback(monkeypatch):
     assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
     assert not applogin.switch_if_limited("syntax error")             # 한도와 무관한 오류는 전환하지 않음
     config.update_settings({"app_model": "opus", "fallback_model": ""})
+
+
+def test_id_lookup_proof(monkeypatch):
+    """연동 아이디로 찾은 주소는 접속 키를 아는 본체임을 증명해야 쓴다 (가짜 주소에 키를 보내지 않는다)."""
+    from fairy import hub, tunnel, remote
+    config.update_settings({"link": True, "link_port": 0, "remote": False}); hub.apply_remote()
+    base = f"http://127.0.0.1:{hub.web['port']}"
+    monkeypatch.setitem(tunnel.st, "url", base)                     # 본체가 자기 터널 주소를 안다고 가정
+    assert tunnel.verify(base, config.access_key())
+    assert not tunnel.verify(base, "wrong-key")
+    monkeypatch.setitem(tunnel.st, "url", "https://real-fairy.trycloudflare.com")   # 다른 주소에서 중계된 증명은 틀린다
+    assert not tunnel.verify(base, config.access_key())
+    monkeypatch.setattr(tunnel, "resolve", lambda c: base)
+    config.update_settings({"role": "satellite", "main_url": "myfairy01", "main_key": config.access_key()})
+    assert remote.base(True) == ""                                    # 증명 실패 → 이 주소를 쓰지 않는다
+    monkeypatch.setitem(tunnel.st, "url", base)
+    assert remote.base(True) == base
+    config.update_settings({"role": "main", "main_url": "", "main_key": "", "link": False}); hub.apply_remote()

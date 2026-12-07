@@ -10,16 +10,36 @@ echo   Fairy 를 이 PC 에 설치합니다.
 echo   설치 위치: %DEST%
 echo.
 
+rem ── 알맞은 Python 고르기: 3.10~3.13 (64비트). 너무 최신(3.14 이상)이면 음성 인식 부품이 아직 없다 ──
+set "CHK=import sys,platform;sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,13) and sys.maxsize>2**32 and platform.machine().lower() in ('amd64','x86_64') else 1)"
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
-if not defined PY ( where python >nul 2>nul && set "PY=python" )
-if not defined PY (
-  echo   [중단] Python 이 없습니다. 아래 명령으로 설치한 뒤 이 파일을 다시 실행해 주세요.
-  echo          winget install Python.Python.3.12
-  echo.
-  pause
-  exit /b 1
-)
+for %%V in (3.12 3.11 3.13 3.10) do call :trypy "py -%%V"
+if not defined PY call :trypy "python"
+if not defined PY call :tryexe "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+if defined PY goto havepy
+echo   이 PC 에 Fairy 가 쓸 수 있는 Python(3.10~3.13, 64비트)이 없습니다.
+echo   Python 3.12 를 설치합니다 (다른 Python 은 그대로 둡니다)...
+winget install -e --id Python.Python.3.12 --architecture x64 --scope user --accept-package-agreements --accept-source-agreements
+call :tryexe "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+if defined PY goto havepy
+echo   [중단] Python 3.12 를 설치하지 못했습니다. https://www.python.org/downloads/release/python-3129/ 에서
+echo          "Windows installer (64-bit)" 를 받아 설치한 뒤 이 파일을 다시 실행해 주세요.
+pause
+exit /b 1
+
+:trypy
+if defined PY exit /b 0
+%~1 -c "%CHK%" >nul 2>nul && set "PY=%~1"
+exit /b 0
+
+:tryexe
+if defined PY exit /b 0
+if not exist "%~1" exit /b 0
+"%~1" -c "%CHK%" >nul 2>nul && set PY="%~1"
+exit /b 0
+
+:havepy
+%PY% -c "import sys;print('  사용할 Python: '+sys.version.split()[0])"
 
 echo   [1/5] 파일 복사
 taskkill /F /FI "WINDOWTITLE eq Fairy" >nul 2>nul
@@ -27,12 +47,17 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $
 robocopy "%SRC%." "%DEST%" /E /XD .venv .git __pycache__ .pytest_cache /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 ( echo   [중단] 파일 복사에 실패했습니다. & pause & exit /b 1 )
 
-echo   [2/5] 실행 환경 준비 (창·음성 인식 부품을 내려받습니다. 5~10분 걸릴 수 있습니다)
-if not exist "%DEST%\.venv\Scripts\python.exe" ( %PY% -m venv "%DEST%\.venv" )
+echo   [2/5] 실행 환경 준비 (창·음성 부품을 내려받습니다. 5~10분 걸릴 수 있습니다)
+rem 예전에 맞지 않는 Python 으로 만든 실행 환경이면 지우고 새로 만든다
+if exist "%DEST%\.venv\Scripts\python.exe" "%DEST%\.venv\Scripts\python.exe" -c "%CHK%" >nul 2>nul || rmdir /s /q "%DEST%\.venv"
+if not exist "%DEST%\.venv\Scripts\python.exe" %PY% -m venv "%DEST%\.venv"
 if not exist "%DEST%\.venv\Scripts\python.exe" ( echo   [중단] 가상 환경을 만들지 못했습니다. & pause & exit /b 1 )
 "%DEST%\.venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%DEST%\requirements.txt"
-if errorlevel 1 ( echo   [중단] 패키지 설치에 실패했습니다. 인터넷 연결을 확인해 주세요. & pause & exit /b 1 )
-"%DEST%\.venv\Scripts\python.exe" -c "import PySide6, faster_whisper, sounddevice, edge_tts, anthropic"
+if errorlevel 1 ( echo   [중단] 패키지 설치에 실패했습니다. 위 오류 내용을 알려 주세요. & pause & exit /b 1 )
+echo         음성 인식 부품 설치 중...
+"%DEST%\.venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%DEST%\scripts\requirements-voice.txt"
+if errorlevel 1 echo         [알림] 음성 인식 부품을 설치하지 못했습니다. 글로 대화는 그대로 됩니다 (Fairy 의 목소리도 그대로 나옵니다).
+"%DEST%\.venv\Scripts\python.exe" -c "import PySide6, sounddevice, edge_tts, anthropic"
 if errorlevel 1 ( echo   [중단] 부품 확인에 실패했습니다. 위 오류 내용을 알려 주세요. & pause & exit /b 1 )
 
 echo   [3/5] 이 PC의 역할

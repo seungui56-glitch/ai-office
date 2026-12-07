@@ -99,12 +99,16 @@ def apply_remote() -> None:
     if s["link"] or s["remote"]:
         if not web["server"]:
             threading.Thread(target=_serve, daemon=True).start()
-            for _ in range(50):
-                if web["port"] and web["loop"]:
+            for _ in range(100):                     # 실제로 접속을 받을 수 있을 때까지 기다린다
+                if web["server"] and getattr(web["server"], "started", False):
                     break
-                time.sleep(.1)
+                time.sleep(.05)
     elif web["server"]:
         web["server"].should_exit = True
+        for _ in range(100):                         # 완전히 닫힌 뒤에 돌아간다 (곧바로 다시 켤 때 겹치지 않게)
+            if not web["server"]:
+                break
+            time.sleep(.05)
     if s["remote"]:
         tunnel.start(web["port"], s["remote_id"])
     else:

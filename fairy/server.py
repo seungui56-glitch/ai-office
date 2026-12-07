@@ -270,6 +270,17 @@ async def api_events(request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@app.get("/fairy-proof")
+def fairy_proof(n: str = ""):
+    """연동 아이디로 이 본체를 찾아온 기기에게: 접속 키를 아는 진짜 본체임을 증명한다 (키 자체는 보내지 않는다)."""
+    import re as _re
+    from . import tunnel
+    url = tunnel.st.get("url") or ""
+    if not _re.fullmatch(r"[0-9a-f]{16,64}", n) or not url:
+        return JSONResponse({"error": "bad request"}, status_code=400)
+    return {"proof": tunnel.proof(config.access_key(), n, url)}
+
+
 @app.get("/")
 def index():
     return FileResponse(config.WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})

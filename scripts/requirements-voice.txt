@@ -1,0 +1,2 @@
+# 음성 인식(이 PC에서 실행되는 Whisper). 설치에 실패해도 Fairy는 글 대화로 동작한다
+faster-whisper>=1.0

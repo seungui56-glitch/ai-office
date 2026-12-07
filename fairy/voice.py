@@ -39,7 +39,11 @@ class Listener:
     # ── 모델 ──
     def load(self):
         if self.model is None:
-            from faster_whisper import WhisperModel
+            try:
+                from faster_whisper import WhisperModel
+            except ImportError:
+                raise RuntimeError("음성 인식 부품(faster-whisper)이 설치되어 있지 않습니다. 글로 말씀해 주십시오. "
+                                   "설치하려면 Fairy 폴더에서 install.bat 을 다시 실행하십시오.")
             s = config.settings()
             self._state("모델 준비 중")
             self.model = WhisperModel(s["stt_model"], device="auto" if s["stt_gpu"] else "cpu",

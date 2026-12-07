@@ -6,6 +6,7 @@ ntfy 토픽에 올려 둔다(주소만 올리고 접속 키는 올리지 않는�
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import platform
@@ -93,6 +94,23 @@ def publish(code: str, body: str) -> bool:
     except Exception as e:
         _set(error=f"아이디 등록 실패(주소로는 접속 가능): {str(e)[:80]}")
         return False
+
+
+def proof(key: str, nonce: str, url: str) -> str:
+    """이 주소의 본체가 접속 키를 안다는 증명. 키는 오가지 않고, 다른 주소에서 중계한 답은 맞지 않는다."""
+    return hmac.new(key.encode(), f"fairy-proof|{nonce}|{url.rstrip('/')}".encode(), hashlib.sha256).hexdigest()
+
+
+def verify(url: str, key: str) -> bool:
+    """연동 아이디로 찾은 주소가 정말 내 본체인지 확인한다 (남이 같은 아이디로 가짜 주소를 올렸을 수 있으므로)."""
+    import secrets
+    n = secrets.token_hex(16)
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/fairy-proof?n={n}", timeout=15) as r:
+            got = str(json.loads(r.read()).get("proof") or "")
+    except Exception:
+        return False
+    return hmac.compare_digest(got, proof(key, n, url))
 
 
 def resolve(code: str) -> str:

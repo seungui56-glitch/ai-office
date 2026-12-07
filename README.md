@@ -163,3 +163,11 @@ python -m pytest -q tests
 - 30분마다 새 버전을 확인합니다. 받으면 하던 일(대화·말하기·입력 중인 글·오피스 업무·앱 조종)이 없을 때 스스로 다시 켜서 적용합니다.
 - 새 버전에 필요한 부품(파이썬 패키지)이 늘었으면 적용 전에 알아서 설치합니다. 설치에 실패하면 지금 버전을 그대로 씁니다.
 - 설치할 때 "이 PC를 어떻게 쓰시겠습니까?"에서 본체/보조 기기를 고릅니다. 보조 기기는 본체 주소(또는 연동 아이디)와 접속 키를 넣으면 그 자리에서 연결을 확인합니다.
+
+## 새 PC에 설치 (파일 받을 필요 없음)
+PowerShell 을 열고 아래 한 줄을 붙여 넣으면 최신 버전을 받아 설치합니다.
+```
+$z="$env:TEMP\fairy.zip"; iwr https://github.com/seungui56-glitch/ai-office/archive/refs/heads/fairy.zip -OutFile $z; Expand-Archive $z "$env:TEMP\fairy-src" -Force; & "$env:TEMP\fairy-src\ai-office-fairy\install.bat"
+```
+- 설치 프로그램이 알맞은 Python(3.10~3.13, 64비트)을 고르고, 없으면 Python 3.12 를 설치합니다 (있던 Python 은 그대로 둡니다).
+- 음성 인식 부품 설치에 실패해도 설치는 끝나며, 글 대화와 Fairy 목소리는 그대로 됩니다.
