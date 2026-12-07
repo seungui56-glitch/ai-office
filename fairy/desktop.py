@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import __version__, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
+from . import __version__, mirror, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
 from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
@@ -424,7 +424,7 @@ class Main(QWidget):
         self.o_staff.customContextMenuRequested.connect(self._staff_menu); v.addWidget(self.o_staff)
         row = QHBoxLayout(); self.o_input = QLineEdit(); self.o_input.setPlaceholderText("업무 지시 (예: 경쟁 서비스 3곳 조사해서 비교표 만들어) — Enter")
         self.o_input.returnPressed.connect(self._order); self.o_folder = QPushButton("작업 폴더"); self.o_folder.setToolTip("비우면 FairyOffice 폴더 안에 업무별 폴더를 만듭니다")
-        self.o_folder.clicked.connect(self._pick_folder); self.o_dir = ""
+        self.o_folder.clicked.connect(self._pick_folder); self.o_dir = ""; self.o_folder.setVisible(not remote.is_satellite())   # 이 PC의 폴더는 본체에서 의미가 없다
         go = QPushButton("지시"); go.setObjectName("primary"); go.clicked.connect(self._order)
         self.o_meet = QCheckBox("회의"); self.o_meet.setToolTip("직원들이 먼저 회의로 의견을 낸 뒤 CEO가 나눠 맡깁니다")
         self.o_who = QComboBox(); self.o_who.setToolTip("담당 직원 (자동 = CEO가 배분)")
@@ -445,7 +445,10 @@ class Main(QWidget):
         self.a_list = QListWidget(); self.a_list.currentItemChanged.connect(lambda *_: self._app_sel()); v.addWidget(self.a_list, 3)
         row = QHBoxLayout()
         for text, fn in (("바탕화면에서 찾기", self._app_desktop), ("파일로 연결", lambda: self._app_pick(False)), ("폴더로 연결", lambda: self._app_pick(True))):
-            b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
+            b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b); b.setVisible(not remote.is_satellite())   # 앱 연결은 본체에서만
+        if remote.is_satellite():
+            l2 = QLabel("본체(노트북)에 연결된 앱입니다. 여기서 시키면 본체가 켜고 조종합니다. 새 앱 연결은 본체에서 해 주십시오.")
+            l2.setObjectName("dim"); l2.setWordWrap(True); row.addWidget(l2)
         v.addLayout(row)
         row = QHBoxLayout(); self.a_run = QPushButton("켜기"); self.a_run.clicked.connect(lambda: self._app_do("launch_app"))
         self.a_win = QLineEdit(); self.a_win.setPlaceholderText("창 제목에 들어가는 말 (비우면 앱 이름)"); self.a_win.editingFinished.connect(self._app_window)
@@ -536,7 +539,15 @@ class Main(QWidget):
         self._poll_apps()
 
     def _render_office(self):
-        o = office.summary(); self.o_state = o
+        try:
+            o = office.summary()
+        except Exception as e:                            # 보조 PC에서 본체가 꺼져 있으면: 화면은 그대로 두고 다음 신호 때 다시
+            self.o_sub.setText(f"본체에 연결하지 못했습니다 — {str(e)[:60]}") if hasattr(self, "o_sub") else None
+            if not hasattr(self, "o_state"):
+                self.o_state = {"staff": [], "jobs": [], "companies": []}
+            QTimer.singleShot(5000, self.office_timer.start)
+            return
+        self.o_state = o
         self.o_title.setText(f"Lv.{o['level']}  {o['title']}")
         self.o_sub.setText(f"완수 {o['done']}건 · 누적 지식 {o['lessons']}건 · 직원 {len(o['staff'])}/{o['slots']}명")
         self.o_company.blockSignals(True); self.o_company.clear()
@@ -1100,10 +1111,12 @@ class Main(QWidget):
         self.add_msg("me", text, f"📡 {device}에서"); self.add_msg("fairy", r.get("say", ""), SRC.get(r.get("source"), "")); self.refresh()
 
     def _on_remote_msg(self, m):
-        if m.get("type") == "nudge":
+        """보조 PC: 본체 신호 → 뇌·오피스·앱 화면을 실시간으로 같이 움직이고, 알림은 여기서 말한다."""
+        t = mirror.dispatch(m)
+        if t == "nudge":
             self._on_nudges([m])
-        elif m.get("type") == "activity":
-            self.brain.say(m["text"], "#9be8f2")
+        elif t == "state":
+            self.refresh()
 
     def _nudge_job(self):
         if remote.is_satellite():
@@ -1142,9 +1155,8 @@ class Main(QWidget):
         hub.start_updates()                         # 본체·보조 기기 모두 자동 업데이트
         run_bg(lambda: (lambda m: m and print("[부품]", m))(updater.heal()))
         if remote.is_satellite():                   # 보조 기기: 서버·오피스는 본체 몫. 여기서는 본체의 알림만 받는다
-            for i in (1, 2, 3, 5):
-                self.tabs.setTabVisible(i, False)
-            self.add_msg("fairy", "이 PC는 보조 기기입니다. 여기서 하신 말은 본체로 보내 본체에서 실행합니다.", "연결")
+            self.add_msg("fairy", "이 PC는 보조 기기입니다. 모든 화면이 본체(노트북)의 내용이고, 여기서 하신 말·지시는 본체에서 실행되어 진행 과정이 실시간으로 보입니다.", "연결")
+            self.office_timer.start(); self._poll_apps()
             run_bg(lambda: remote.listen(self.b.remote_msg.emit, lambda: not self.quitting))
             return
         from . import server
@@ -1257,6 +1269,8 @@ def main(argv=None, start_hidden=False, restarted=False):
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer(); server.listen(APP_ID)
 
+    if remote.is_satellite():                                # 보조 PC: 화면의 모든 기능을 본체 데이터·실행으로
+        mirror.install()
     win = Main()
     server.newConnection.connect(lambda: (server.nextPendingConnection(), win.set_mini(False)))
     if config.settings()["mini"]:

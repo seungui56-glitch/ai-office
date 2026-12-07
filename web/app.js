@@ -297,6 +297,15 @@ $('#o-retry').addEventListener('click', () => officeDo({ op: 'retry', job: curJo
 
 // ── 본체: 연결된 앱 조종, 본체 화면 보기, 처리 기록 ──
 let screenTimer = null, logSeeded = false;
+// 대화 화면의 "본체 진행 상황": 본체가 지금 무엇을 하는지 실시간으로 (조용해지면 접힌다)
+let liveTimer = null;
+function liveLine(text) {
+  const box = $('#live'), ul = box.querySelector('ul');
+  const li = el('li', '', text); ul.append(li); while (ul.children.length > 5) ul.firstChild.remove();
+  box.hidden = false; box.classList.add('on');
+  clearTimeout(liveTimer); liveTimer = setTimeout(() => { box.classList.remove('on'); liveTimer = setTimeout(() => { box.hidden = true; ul.replaceChildren(); }, 8000); }, 4000);
+  const log = $('#log').parentElement; if (log) log.scrollTop = log.scrollHeight;
+}
 function addLog(m) { const li = el('li'); li.append(el('span', 'm', m.at), el('span', 't', m.text)); $('#a-log').prepend(li); while ($('#a-log').children.length > 40) $('#a-log').lastChild.remove(); }
 async function loadApps(light) {
   let d; try { d = await api('/api/apps'); } catch { return; }
@@ -330,7 +339,8 @@ function connect() {
   const es = new EventSource('/api/events?key=' + encodeURIComponent(KEY));
   es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'nudge') nudge(m); else if (m.type === 'state') refresh();
     else if (m.type === 'office') { if (document.body.dataset.tab === 'office') loadOffice(); }
-    else if (m.type === 'activity') { addLog(m); if (document.body.dataset.tab === 'apps') loadApps(true); } };
+    else if (m.type === 'activity') { addLog(m); liveLine(m.text); if (document.body.dataset.tab === 'apps') loadApps(true); }
+    else if (m.type === 'ev' && m.src === 'office' && ['report', 'state', 'done', 'ask'].includes(m.kind) && document.body.dataset.tab === 'office') loadOffice(); };
 }
 
 // ── 시작 ──

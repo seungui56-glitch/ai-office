@@ -29,12 +29,22 @@ _loop_ref: list = []
 EMBEDDED = False          # 데스크톱 프로그램 안에서 돌 때는 알림을 프로그램이 맡는다
 
 
+def _relay(src: str, kind: str, d) -> None:
+    """본체에서 일어난 일을 그대로 보조 기기에 넘긴다 → 보조 PC의 뇌·오피스·앱 화면이 실시간으로 같이 움직인다."""
+    if not _loop_ref or not clients:
+        return
+    msg = {"type": "ev", "src": src, "kind": kind, "d": d if isinstance(d, dict) else {},
+           "live": {"office": dict(office.live), "pilot": dict(pilot.live)}}
+    _loop_ref[0].call_soon_threadsafe(broadcast, msg)
+
+
 def _office_event(kind, d):
     """오피스의 보고(완료·확인 요청)를 접속한 화면에 알림으로 보낸다."""
     if not isinstance(d, dict):
         return
+    _relay("office", kind, d)
     if kind in ("done", "ask") and d.get("text") and _loop_ref:
-        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["text"]})
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["text"], "from": "office"})
     elif kind == "report":
         note_activity(f"[{d['who']}] {d['text']}")
     if kind in ("state", "report", "done") and _loop_ref:
@@ -42,13 +52,15 @@ def _office_event(kind, d):
 
 
 def _pilot_event(kind, d):
+    _relay("pilot", kind, d)
     note_activity(f"{d['app']} 조종 {d['n']}: {d['say']}" if kind == "step" else d.get("say", ""))
     if kind == "done" and _loop_ref:
-        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["say"]})
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["say"], "from": "pilot"})
 
 
 def _pulse_event(kind, d):
     from . import pulse
+    _relay("pulse", kind, d)
     if kind == "ask":
         note_activity("▶ " + d["text"])
     elif kind == "action":
@@ -165,6 +177,48 @@ def api_office_do(body: dict):
     return _json(office.summary())
 
 
+def _remote_action(action, args=None):
+    if str(action) in ("register_app", "remove_app"):
+        return {"ok": False, "say": "프로그램 연결과 해제는 본체에서만 할 수 있습니다.", "action": action}
+    r = actions.execute(str(action), args if isinstance(args, dict) else {})
+    broadcast({"type": "state"})
+    return r
+
+
+def _rpc_table() -> dict:
+    """보조 PC가 본체에 대신 부탁할 수 있는 일 (휴대폰 화면에서 할 수 있는 일과 같은 범위).
+    프로그램 연결·설정 변경은 없고, 작업 폴더 경로는 받지 않는다 (보조 PC의 경로는 본체에서 의미가 없다)."""
+    from . import graph, applogin
+    return {
+        "office.summary": office.summary, "office.load": office.load, "office.answer": office.answer, "office.cancel": office.cancel,
+        "office.retry": office.retry, "office.switch": office.switch, "office.hire": office.hire, "office.fire": office.fire,
+        "office.equip": office.equip, "office.remove_company": office.remove_company,
+        "office.order": lambda title, detail="", folder="", meeting=False, staff="", cid=None: office.order(title, detail, "", bool(meeting), str(staff or ""), cid),
+        "office.add_company": lambda name, team_id="", project="": office.add_company(name, team_id, ""),
+        "store.tasks": store.tasks, "store.done_today": store.done_today, "store.work_state": store.work_state,
+        "store.usage_today": store.usage_today, "store.apps": store.apps, "store.shortcuts": store.shortcuts,
+        "store.events_between": lambda a, b: store.events_between(store.dt(a), store.dt(b)),
+        "vault.search": vault.search, "vault.read_note": vault.read_note, "graph.build": graph.build,
+        "brain.backend_info": brain.backend_info, "brain.reflect": brain.reflect, "applogin.model_info": applogin.model_info,
+        "pilot.windows": pilot.windows, "pilot.is_running": pilot.is_running, "pilot.busy": pilot.busy, "pilot.stop": pilot.stop,
+        "actions.execute": _remote_action,
+    }
+
+
+@app.post("/api/rpc")
+def api_rpc(body: dict):
+    """보조 PC 화면의 모든 기능이 본체의 데이터·실행으로 동작하도록 (정해 둔 함수만)."""
+    fn, args, kw = str(body.get("fn") or ""), body.get("args") or [], body.get("kw") or {}
+    table = _rpc_table()
+    if fn not in table or not isinstance(args, list) or not isinstance(kw, dict):
+        raise HTTPException(400, "not allowed")
+    try:
+        v = table[fn](*args, **kw)
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}
+    return JSONResponse({"ok": True, "v": json.loads(json.dumps(v, ensure_ascii=False, default=str))})
+
+
 @app.get("/api/apps")
 def api_apps():
     titles = pilot.windows()
@@ -260,7 +314,7 @@ async def api_events(request: Request):
             while not await request.is_disconnected():
                 try:
                     msg = await asyncio.wait_for(q.get(), timeout=20)
-                    yield f"data: {json.dumps(msg, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps(msg, ensure_ascii=False, default=str)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
         finally:

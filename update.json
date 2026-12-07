@@ -1,5 +1,5 @@
 {
- "version": "2.4.1",
+ "version": "2.5.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "2e00d25b995a3aa03fee2d955b4719f50ba6651122814c6cdd9081cc9d441b4a",
+   "h": "7cc6cd80826ac6264469204b69d2c1b78ad9a421ea6abcdbe0e92df9a5aca761",
    "n": 22
   },
   {
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "870a3f73a0e28210c96d5912a45bf1b58e1a274d3e2ac19a1cc2b15b4ec06baf",
-   "n": 81130
+   "h": "ccace9a4c62b81ae7a58d2b9bf63cb5e031ffb981ec3b8f6f0555bcc2afa2850",
+   "n": 82451
   },
   {
    "p": "fairy/eyewidget.py",
@@ -123,8 +123,8 @@
   },
   {
    "p": "fairy/server.py",
-   "h": "a68c63172cacb38d62e6b9c8ea2ba5ceea4276ee3b042ecd69fc0b6d6220a2f4",
-   "n": 11201
+   "h": "33f4175403b3dc192218de62b57cc9267e9f029ae3030015faf926a499b0808b",
+   "n": 14494
   },
   {
    "p": "fairy/skills.py",
@@ -213,8 +213,8 @@
   },
   {
    "p": "web/app.js",
-   "h": "ce586a4a3f91a6bceac0bae8d1c124639169a7d142279524cc48a0e5e271a443",
-   "n": 27334
+   "h": "c30ff98b2b0a72288877bb923de4171b39e0022e1749de97505f29a144032e1b",
+   "n": 28156
   },
   {
    "p": "web/eye.js",
@@ -233,8 +233,8 @@
   },
   {
    "p": "web/index.html",
-   "h": "08c989bcfe84ce78c1d66936d2a45d98c87eff7d68ae0c66da24718792d163bb",
-   "n": 9565
+   "h": "7e8455e5a029711a2f4ced8bf65be2d07a158c496bef6825f3eb00066a15af81",
+   "n": 9673
   },
   {
    "p": "web/manifest.json",
@@ -243,8 +243,8 @@
   },
   {
    "p": "web/style.css",
-   "h": "594a74f547333ee01e96ccee450cb42f46817ee22262f12d41ec00bc0bba54b1",
-   "n": 10025
+   "h": "477b10a59332a6e2697c54cab200ab2ce04482234428dd6fbe3037c12cc3128f",
+   "n": 10760
   }
  ]
 }

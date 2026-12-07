@@ -125,3 +125,12 @@ body.dock .brand { padding-left: 52px; }
 nav { overflow-x: auto; } nav button { flex: none; }
 #o-reports p { margin: 4px 0; } select { background: rgba(3,14,56,.7); color: inherit; border: 1px solid rgba(160,195,255,.2); border-radius: 10px; padding: 8px 10px; font: inherit; }
 a.btn { display: block; text-align: center; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid rgba(160,195,255,.35); color: inherit; text-decoration: none; }
+#live { margin: 6px 0 2px; padding: 8px 12px; border-radius: 12px; background: rgba(3,14,56,.55); border: 1px solid rgba(125,255,217,.25); font-size: 12.5px; transition: opacity .6s; opacity: .55; }
+#live.on { opacity: 1; }
+#live .live-h { display: flex; align-items: center; gap: 6px; color: #7dffd9; margin-bottom: 4px; }
+#live .live-h i { width: 7px; height: 7px; border-radius: 50%; background: #7dffd9; box-shadow: 0 0 8px #7dffd9; }
+#live.on .live-h i { animation: livep 1s infinite; }
+@keyframes livep { 50% { opacity: .25; } }
+#live ul { list-style: none; margin: 0; padding: 0; color: #c8d6ff; }
+#live li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
+#live li:last-child { color: #fff; }
