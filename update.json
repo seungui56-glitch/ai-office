@@ -1,5 +1,5 @@
 {
- "version": "2.2.2",
+ "version": "2.3.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "f53e088203ddeb6a107de465a5e4e2a393edece8aadca331ebf09acf2c95ff33",
-   "n": 13150
+   "h": "19e31b247ff4dc90f786052e119f5816dd1bb09ef0f826fcecb9716352b9e97f",
+   "n": 13797
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "b68018cc4fe89354a2044d00a8055d5b43bc6025c2c1cc74c382404d842e24e8",
+   "h": "0a92bc207fdd09403083db6abfbce6f45c5b0459310a7103d4952245eedc7ed5",
    "n": 22
   },
   {
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "c7bd5df88dd5dbb68d4c4972123c04528c19849a241f7a6cb9b12d32d0b661bf",
-   "n": 78329
+   "h": "8eed689c8758f6bdb319a1b8dc0e7dda6893888c380972be6bba309c01236f94",
+   "n": 81017
   },
   {
    "p": "fairy/eyewidget.py",
@@ -83,8 +83,8 @@
   },
   {
    "p": "fairy/hub.py",
-   "h": "88865fef6e058afcb359b2b9cea271de2a33c284ce76291b966b76b51f092c86",
-   "n": 5538
+   "h": "82668247a6cdfeef6bd9eec4a9d34b672a2ac5a5fa51c75843aa3c53aaa6a47b",
+   "n": 5830
   },
   {
    "p": "fairy/limits.py",
@@ -153,8 +153,8 @@
   },
   {
    "p": "fairy/updater.py",
-   "h": "a35a2b1d9f5186bdba1ee939b94e0780dc9b50ea34957c0d6539df462b6cf9b4",
-   "n": 3453
+   "h": "9ea8bbd17638fdb16d0ed40d79344872493f2f592803c65f0b83350af3b6b06c",
+   "n": 5595
   },
   {
    "p": "fairy/vault.py",
@@ -168,8 +168,8 @@
   },
   {
    "p": "install.bat",
-   "h": "eab116234cf8f6839eee792ccd08533cb47c877a226699e37870fc660a8c6691",
-   "n": 3248
+   "h": "6a3cb707b0ad55ad7d4ea11fa49250e4818d1eed8059bd1478e4f4cd49a5a75b",
+   "n": 3303
   },
   {
    "p": "requirements.txt",
@@ -178,8 +178,8 @@
   },
   {
    "p": "run.py",
-   "h": "0ced32a10ffd208c62a364d0e3e1195f5a61e74d4ed41460a0851f2e8c1e7ef7",
-   "n": 7185
+   "h": "7f74037710362a1a4af1b818c486738fc0edf45b39a97b1d2b2c293b38c04b51",
+   "n": 7334
   },
   {
    "p": "scripts/make_update.py",

@@ -72,6 +72,7 @@ class Bridge(QObject):
     office = Signal(str, object)
     pilot = Signal(str, object)
     apps = Signal(list)
+    update_ready = Signal(str)                 # 새 버전을 받아 적용 준비가 됐다
     remote_cmd = Signal(str, str, object)      # 다른 기기에서 본체로 온 명령 (기기, 말, 답)
     remote_msg = Signal(object)                # 보조 기기일 때 본체가 보내는 알림
 
@@ -252,6 +253,8 @@ class Main(QWidget):
         self.b.vstate.connect(self.set_status); self.b.error.connect(lambda m: self.add_msg("fairy", m, "안내"))
         self.b.nudges.connect(self._on_nudges); self.b.audio.connect(self._on_audio); self.b.spoken.connect(self._done_speaking)
         self._env: list[float] = []; self._voice_t0 = 0.0; self._decoder = None
+        self._new_ver = ""
+        self.update_timer = QTimer(self); self.update_timer.setInterval(60_000); self.update_timer.timeout.connect(self._try_update_restart)
         self.voice_timer = QTimer(self); self.voice_timer.setInterval(30); self.voice_timer.timeout.connect(self._voice_tick)
         self.b.refreshed.connect(self._render)
         self.b.office.connect(self._on_office); office.listeners.append(self.b.office.emit)
@@ -1020,8 +1023,8 @@ class Main(QWidget):
         self.s_remote_info.setText({"off": "꺼짐 — 켜면 같은 와이파이가 아니어도 휴대폰에서 접속할 수 있습니다", "starting": "연결 중… " + t["error"], "error": "오류: " + t["error"],
                                     "on": f"접속 주소 (접속 키 포함 — 남에게 보여 주지 마십시오):\n{hub.remote_url()}" + (f"\n{t['error']}" if t["error"] else "")}[t["status"]])
         u2 = updater.state
-        self.s_upd_info.setText({"": "저장소를 지정하면 새 버전을 자동으로 받아 다음 실행부터 적용합니다", "off": u2["error"], "latest": f"최신 버전입니다 (v{__version__})",
-                                 "downloaded": f"v{u2['latest']}을 받았습니다 — Fairy를 다시 켜면 적용됩니다", "error": "업데이트 실패: " + u2["error"]}.get(u2["status"], ""))
+        self.s_upd_info.setText({"": "30분마다 새 버전을 확인해, 받으면 하던 일이 없을 때 스스로 다시 켜서 적용합니다", "off": u2["error"], "latest": f"최신 버전입니다 (v{__version__})",
+                                 "downloaded": f"v{u2['latest']}을 받았습니다 — 하던 일이 끝나면 스스로 다시 켜서 적용합니다", "installing": "새 버전에 필요한 부품을 설치하는 중입니다…", "error": "업데이트 실패: " + u2["error"]}.get(u2["status"], ""))
         self.s_info.setText(f"다른 기기 접속 키: {config.access_key()}\n기본 제공 프로그램: {', '.join(list(store.BUILTIN) + list(store.SITES))}\n학습한 단축 명령: {sc}\n볼트 위치 (Obsidian에서 폴더 열기): {config.VAULT}")
 
     def _act(self, action, args):
@@ -1135,6 +1138,9 @@ class Main(QWidget):
             self.listener.set_wake(True); self.idle()
         run_bg(self._nudge_job)
         self.b.remote_cmd.connect(self._on_remote_cmd); self.b.remote_msg.connect(self._on_remote_msg)
+        self.b.update_ready.connect(self._on_update_ready); updater.on_ready = self.b.update_ready.emit
+        hub.start_updates()                         # 본체·보조 기기 모두 자동 업데이트
+        run_bg(lambda: (lambda m: m and print("[부품]", m))(updater.heal()))
         if remote.is_satellite():                   # 보조 기기: 서버·오피스는 본체 몫. 여기서는 본체의 알림만 받는다
             for i in (1, 2, 3, 5):
                 self.tabs.setTabVisible(i, False)
@@ -1189,12 +1195,44 @@ class Main(QWidget):
         else:                                        # 창을 닫아도 꺼지지 않고 트레이에 남아 알림을 계속 준다
             e.ignore(); self.hide()                 # 눈은 화면 구석에 남는다. 완전히 끄려면 눈 또는 트레이 아이콘 우클릭 → 종료
 
+    # ── 자동 업데이트: 새 버전을 받으면 하던 일이 없을 때 스스로 다시 켜서 적용한다 ──
+    def _on_update_ready(self, ver):
+        self._new_ver = ver
+        if not self.update_timer.isActive():
+            self.update_timer.start()
+
+    def _idle_now(self) -> bool:
+        if self.busy or self._playing or self.input.text().strip() or pilot.busy() or getattr(self.listener, "oneshot", False):
+            return False
+        if not remote.is_satellite():
+            if any(j.get("status") in ("queued", "running", "review") for j in office.load().get("jobs", [])):
+                return False
+        return True
+
+    def _try_update_restart(self):
+        if not self._idle_now():
+            return                                   # 1분 뒤 다시 본다
+        self.update_timer.stop()
+        self.add_msg("fairy", f"새 버전 v{self._new_ver}을 적용하기 위해 잠시 다시 시작합니다.", "업데이트")
+        QTimer.singleShot(1500, self.restart)
+
+    def restart(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        args = [sys.executable, os.path.join(root, "run.py"), "--restart"] + ([] if self.isVisible() else ["--no-browser"])
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        try:
+            subprocess.Popen(args, cwd=root, creationflags=flags, close_fds=True)
+        except OSError as e:
+            self.add_msg("fairy", f"다시 시작하지 못했습니다: {e}. Fairy를 직접 다시 켜 주십시오.", "업데이트"); return
+        self.quit()
+
     def quit(self):
         self.quitting = True; office.shutdown(); hub.stop(); self.stop_speaking(); self.listener.stop(); self.tray.hide()
         QApplication.instance().quit()
 
 
-def main(argv=None, start_hidden=False):
+def main(argv=None, start_hidden=False, restarted=False):
     config.ensure_dirs()
     if sys.stdout is None or sys.stderr is None:
         sys.stdout = sys.stderr = open(config.STATE / "fairy.log", "a", encoding="utf-8", buffering=1)
@@ -1206,6 +1244,12 @@ def main(argv=None, start_hidden=False):
         if f.exactMatch():
             app.setFont(f); break
 
+    if restarted:                                            # 업데이트 재시작: 이전 Fairy가 완전히 꺼질 때까지 기다린다
+        for _ in range(40):
+            s = QLocalSocket(); s.connectToServer(APP_ID)
+            if not s.waitForConnected(200):
+                break
+            s.abort(); time.sleep(.5)
     sock = QLocalSocket(); sock.connectToServer(APP_ID)      # 이미 실행 중이면 그 창을 앞으로 가져오고 끝낸다
     if sock.waitForConnected(300):
         sock.write(b"show"); sock.flush(); sock.waitForBytesWritten(300)

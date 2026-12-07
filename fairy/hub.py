@@ -114,9 +114,20 @@ def apply_remote() -> None:
 def _update_loop():
     time.sleep(8)
     while True:
-        if config.settings()["auto_update"] and config.settings()["update_repo"]:
+        if config.settings()["auto_update"] and config.settings()["update_repo"] and not updater.state["pending"]:
             updater.check()
-        time.sleep(6 * 3600)
+        time.sleep(30 * 60)                     # 30분마다 새 버전 확인
+
+
+_updates = False
+
+
+def start_updates() -> None:
+    """자동 업데이트 확인 (본체·보조 기기 모두)."""
+    global _updates
+    if not _updates:
+        _updates = True
+        threading.Thread(target=_update_loop, daemon=True).start()
 
 
 def start() -> None:
@@ -129,7 +140,7 @@ def start() -> None:
     telegram.start()
     if config.settings()["link"] or config.settings()["remote"]:
         threading.Thread(target=apply_remote, daemon=True).start()
-    threading.Thread(target=_update_loop, daemon=True).start()
+    start_updates()
 
 
 def stop() -> None:

@@ -123,13 +123,14 @@ def main():
     ap.add_argument("--web", action="store_true", help="PC에서 웹 화면으로 실행")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="창을 띄우지 않고 백그라운드로만 실행")
+    ap.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)       # 업데이트 후 스스로 다시 켤 때
     a = ap.parse_args()
 
     config.ensure_dirs()
     if not (a.lan or a.web):
         try:
             from fairy import desktop
-            code = desktop.main([sys.argv[0]], start_hidden=a.no_browser)
+            code = desktop.main([sys.argv[0]], start_hidden=a.no_browser, restarted=a.restart)
         except Exception:
             code = fail()
         sys.exit(code)

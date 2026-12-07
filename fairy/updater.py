@@ -1,7 +1,7 @@
 """자동 업데이트 — 지정한 GitHub 저장소의 update.json(파일 목록+해시)을 보고 새 버전을 내려받아 설치 폴더에 적용한다.
 
 ai-office의 lib/updater.js를 옮긴 것. 모든 파일의 해시가 맞을 때만 적용하고, 적용된 버전은 다음 실행부터 쓰인다.
-update.json은 저장소에서 scripts/make_update.py로 만든다. (파이썬 패키지 추가가 필요한 버전은 install.bat을 다시 실행)
+update.json은 저장소에서 scripts/make_update.py로 만든다. 새 버전에 필요한 파이썬 패키지가 늘었으면 적용 전에 알아서 설치한다.
 """
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import urllib.parse
 import urllib.request
 
@@ -18,6 +20,31 @@ from . import __version__, config
 RAW = os.environ.get("UPDATE_RAW_BASE", "https://raw.githubusercontent.com")
 OK_PATH = re.compile(r"(run\.py|requirements\.txt|README\.md|[\w.-]+\.(bat|vbs|sh|ico)|(fairy|web|scripts)/[\w.-]+(/[\w.-]+)*)")
 state = {"status": "", "latest": "", "error": "", "pending": False}
+on_ready = None        # 새 버전을 받아 설치 폴더에 반영했을 때 부르는 콜백 (버전) → 화면이 알맞은 때 다시 켠다
+
+
+def _install_packages(req) -> str:
+    """새 requirements.txt로 부품을 설치한다. 실패하면 오류 문장, 성공하면 빈 문자열."""
+    try:
+        r = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r", str(req)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return "" if r.returncode == 0 else "새 부품 설치 실패: " + (r.stderr or r.stdout).strip()[-160:]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "새 부품 설치 실패: " + str(e)[:120]
+
+
+NEEDED = {"pyautogui": "pyautogui", "pyperclip": "pyperclip", "PIL": "Pillow"}   # 늦게 추가된 부품 (모듈 이름: 패키지 이름)
+
+
+def heal() -> str:
+    """예전 업데이트가 부품을 설치하지 못했을 수 있다: 빠진 부품이 있으면 requirements.txt로 채운다. 결과 문장(없으면 빈 문자열)."""
+    import importlib.util
+    missing = [pkg for mod, pkg in NEEDED.items() if importlib.util.find_spec(mod) is None]
+    if not missing or not (config.ROOT / "requirements.txt").exists():
+        return ""
+    err = _install_packages(config.ROOT / "requirements.txt")
+    return err or f"빠져 있던 부품({', '.join(missing)})을 설치했습니다."
 
 
 def cmp(a: str, b: str) -> int:
@@ -61,11 +88,19 @@ def check(apply: bool = True) -> dict:
             if hashlib.sha256(buf).hexdigest() != f["h"]:
                 raise ValueError("파일 검증 실패: " + p)
             dst = tmp / p; dst.parent.mkdir(parents=True, exist_ok=True); dst.write_bytes(buf)
+        new_req, old_req = tmp / "requirements.txt", config.ROOT / "requirements.txt"
+        if new_req.exists() and (not old_req.exists() or new_req.read_bytes() != old_req.read_bytes()):
+            state.update(status="installing", error="")
+            err = _install_packages(new_req)                   # 부품부터 갖춘 뒤에 코드를 바꾼다 (실패하면 지금 버전 그대로)
+            if err:
+                raise RuntimeError(err)
         for f in m["files"]:                                   # 전부 검증된 뒤에만 설치 폴더에 반영
             dst = config.ROOT / f["p"]; dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tmp / f["p"], dst)
         shutil.rmtree(tmp, ignore_errors=True)
         state.update(status="downloaded", error="", pending=True)
+        if on_ready:
+            on_ready(m["version"])
     except Exception as e:
         state.update(status="error", error=str(e)[:200])
     return dict(state)
