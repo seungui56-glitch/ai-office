@@ -1,5 +1,5 @@
 {
- "version": "2.4.0",
+ "version": "2.4.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "c8b685bddf8af34aecfc295155850b4ad8a392893845f61269a9c8b7f13e68a3",
+   "h": "2e00d25b995a3aa03fee2d955b4719f50ba6651122814c6cdd9081cc9d441b4a",
    "n": 22
   },
   {
@@ -168,8 +168,8 @@
   },
   {
    "p": "install.bat",
-   "h": "9476756a5b8abd938afd793eff67d758a0108146305b808859ae4470bbcbbf7d",
-   "n": 4961
+   "h": "b0ea26264286bc4cb3a18b3176e291e7061d71b72167b7515df72661825ba6e7",
+   "n": 5011
   },
   {
    "p": "requirements.txt",
@@ -198,8 +198,8 @@
   },
   {
    "p": "start.bat",
-   "h": "bb2fe94fab3c2bc0f01e90808905e05c2497b20a4758bf04129dbaaa9088c41d",
-   "n": 183
+   "h": "9d3d09736c187cfdc1c559f9f591c47b41e28b14af893953cf032c7fb9058035",
+   "n": 189
   },
   {
    "p": "start.sh",
@@ -208,8 +208,8 @@
   },
   {
    "p": "uninstall.bat",
-   "h": "4bbf2d9b3f6fac2917dac35643157ca3596a17780363beba2cb288f62a0a6aa4",
-   "n": 776
+   "h": "f3d8b4b5f70411f549f5cddf9f9880be7db1afbf709a740717bbed75c054268e",
+   "n": 789
   },
   {
    "p": "web/app.js",

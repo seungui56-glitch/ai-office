@@ -56,7 +56,7 @@ if not exist "%DEST%\.venv\Scripts\python.exe" ( echo   [중단] 가상 환경�
 if errorlevel 1 ( echo   [중단] 패키지 설치에 실패했습니다. 위 오류 내용을 알려 주세요. & pause & exit /b 1 )
 echo         음성 인식 부품 설치 중...
 "%DEST%\.venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%DEST%\scripts\requirements-voice.txt"
-if errorlevel 1 echo         [알림] 음성 인식 부품을 설치하지 못했습니다. 글로 대화는 그대로 됩니다 (Fairy 의 목소리도 그대로 나옵니다).
+if errorlevel 1 echo         [알림] 음성 인식 부품을 설치하지 못했습니다. 글 대화와 Fairy 목소리는 그대로 됩니다.
 "%DEST%\.venv\Scripts\python.exe" -c "import PySide6, sounddevice, edge_tts, anthropic"
 if errorlevel 1 ( echo   [중단] 부품 확인에 실패했습니다. 위 오류 내용을 알려 주세요. & pause & exit /b 1 )
 

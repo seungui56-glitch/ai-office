@@ -1,0 +1,4 @@
+# 윈도우 배치 파일은 반드시 CRLF 그대로 보관한다 (LF면 cmd가 줄을 잘못 읽어 라벨·명령이 깨진다)
+*.bat -text
+*.cmd -text
+*.vbs -text

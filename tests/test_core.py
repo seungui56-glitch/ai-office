@@ -1,3 +1,4 @@
+from pathlib import Path
 import time
 import os, sys, tempfile
 os.environ["FAIRY_VAULT"] = tempfile.mkdtemp()
@@ -342,3 +343,11 @@ def test_id_lookup_proof(monkeypatch):
     monkeypatch.setitem(tunnel.st, "url", base)
     assert remote.base(True) == base
     config.update_settings({"role": "main", "main_url": "", "main_key": "", "link": False}); hub.apply_remote()
+
+
+def test_windows_scripts_crlf():
+    """배치 파일이 LF로 저장되면 Windows cmd가 줄을 잘못 읽어 설치가 깨진다."""
+    root = Path(__file__).resolve().parent.parent
+    for p in root.glob("*.bat"):
+        b = p.read_bytes()
+        assert b.count(b"\n") == b.count(b"\r\n"), p.name
