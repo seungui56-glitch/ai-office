@@ -202,6 +202,8 @@ class BrainWidget(QWidget):
         # ── 오피스 ──
         elif kind == "state":
             self.reload_timer.start()
+        elif kind == "model":
+            self.say(f"모델 전환: {d['main']} 한도 → {d['now']} 최신 버전으로 계속합니다", "#ffd166")
         elif kind == "report":
             who = self.find(d["who"]) or "fairy"
             job = "j:" + d["job"]

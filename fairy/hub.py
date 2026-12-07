@@ -65,9 +65,14 @@ def _serve():
     import uvicorn
     from . import server
     server.EMBEDDED = True                       # 알림은 데스크톱 프로그램이 맡는다 (중복 방지)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0)); web["port"] = s.getsockname()[1]
-    srv = web["server"] = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=web["port"], log_level="warning"))
+    want = int(config.settings()["link_port"] or 0)
+    with socket.socket() as s:                    # 정한 포트가 쓰이는 중이면 빈 포트로
+        try:
+            s.bind(("0.0.0.0", want))
+        except OSError:
+            s.bind(("0.0.0.0", 0))
+        web["port"] = s.getsockname()[1]
+    srv = web["server"] = uvicorn.Server(uvicorn.Config(server.app, host="0.0.0.0", port=web["port"], log_level="warning"))
 
     async def main():
         web["loop"] = asyncio.get_running_loop()
@@ -76,21 +81,34 @@ def _serve():
     web.update(server=None, loop=None, port=0)
 
 
+def lan_url(with_key: bool = True) -> str:
+    """같은 와이파이·같은 사무실의 다른 기기가 쓸 주소."""
+    if not web["port"]:
+        return ""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1)); ip = s.getsockname()[0]
+    except OSError:
+        ip = "127.0.0.1"
+    return f"http://{ip}:{web['port']}" + (f"/?key={config.access_key()}" if with_key else "")
+
+
 def apply_remote() -> None:
-    """설정에 맞춰 인터넷 연동을 켜거나 끈다."""
+    """설정에 맞춰 기기 연결 서버와 인터넷 연동을 켜거나 끈다."""
     s = config.settings()
-    if s["remote"]:
+    if s["link"] or s["remote"]:
         if not web["server"]:
             threading.Thread(target=_serve, daemon=True).start()
             for _ in range(50):
                 if web["port"] and web["loop"]:
                     break
                 time.sleep(.1)
+    elif web["server"]:
+        web["server"].should_exit = True
+    if s["remote"]:
         tunnel.start(web["port"], s["remote_id"])
     else:
         tunnel.stop()
-        if web["server"]:
-            web["server"].should_exit = True
 
 
 def _update_loop():
@@ -109,7 +127,7 @@ def start() -> None:
     telegram.on_text = on_telegram
     office.listeners.append(_office_out)
     telegram.start()
-    if config.settings()["remote"]:
+    if config.settings()["link"] or config.settings()["remote"]:
         threading.Thread(target=apply_remote, daemon=True).start()
     threading.Thread(target=_update_loop, daemon=True).start()
 

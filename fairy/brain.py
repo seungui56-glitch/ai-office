@@ -7,6 +7,7 @@ import anthropic
 
 import json
 import re
+import time
 
 from . import actions, applogin, config, store, timeparse, vault, pulse
 
@@ -147,6 +148,9 @@ def _context() -> str:
             + (f"\n이번 말과 이어질 수 있는 기존 노트(필요하면 read_note로 열람): {', '.join(related_hint)}" if related_hint else ""))
 
 
+_api_fb = {"until": 0.0}
+
+
 def budget_left() -> bool:
     cap = config.settings()["daily_token_budget"]
     u = store.usage_today()
@@ -161,11 +165,23 @@ def _call(messages: list, effort: str, tools: bool = True):
     if tools:
         kw["tools"] = TOOLS
     c = client()
-    if s["model"].startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
-        # 안전 분류기가 요청을 거절하면 서버가 대체 모델로 자동 재시도한다
-        r = c.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
-    else:
-        r = c.messages.create(**kw)
+
+    def send(model):
+        kw["model"] = model
+        if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
+            # 안전 분류기가 요청을 거절하면 서버가 대체 모델로 자동 재시도한다
+            return c.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
+        return c.messages.create(**kw)
+    fb = s["api_fallback"].strip()
+    use_fb = fb and fb != s["model"] and time.time() < _api_fb["until"]
+    try:
+        r = send(fb if use_fb else s["model"])
+    except anthropic.APIStatusError as e:
+        # 주 모델(Fable)이 한도·과부하이거나 이 키로 쓸 수 없으면 예비 모델(Opus)로 넘어가 30분간 유지
+        if use_fb or not fb or fb == s["model"] or e.status_code not in (403, 404, 429, 529):
+            raise
+        _api_fb["until"] = time.time() + 1800
+        r = send(fb)
     u = r.usage
     store.add_usage(calls=1, inp=(u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0),
                     out=u.output_tokens or 0)

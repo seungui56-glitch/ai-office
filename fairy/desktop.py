@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import __version__, actions, brain, config, core, hub, nudge, office, pilot, skills, store, telegram, timeparse, tunnel, updater, vault, voice
+from . import __version__, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
 from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
@@ -72,6 +72,8 @@ class Bridge(QObject):
     office = Signal(str, object)
     pilot = Signal(str, object)
     apps = Signal(list)
+    remote_cmd = Signal(str, str, object)      # 다른 기기에서 본체로 온 명령 (기기, 말, 답)
+    remote_msg = Signal(object)                # 보조 기기일 때 본체가 보내는 알림
 
 
 def staff_icon(tint: str, busy: bool, size=44) -> QIcon:
@@ -333,6 +335,14 @@ class Main(QWidget):
         self.s_backend.setCurrentIndex(max(0, self.s_backend.findData(s["backend"])))
         self.s_backend.currentIndexChanged.connect(lambda: self._set("backend", self.s_backend.currentData()))
         form.addRow("Claude 호출 경로", self.s_backend); form.addRow("", self.s_conn)
+        MODELS = (("fable", "Fable 최신"), ("opus", "Opus 최신"), ("sonnet", "Sonnet 최신"))
+        row = QHBoxLayout(); self.s_m1 = QComboBox(); self.s_m2 = QComboBox()
+        [self.s_m1.addItem(t, k) for k, t in MODELS]; [self.s_m2.addItem(t, k) for k, t in MODELS + (("", "넘어가지 않음"),)]
+        self.s_m1.setCurrentIndex(max(0, self.s_m1.findData(s["app_model"] or "fable"))); self.s_m2.setCurrentIndex(max(0, self.s_m2.findData(s["fallback_model"])))
+        self.s_m1.currentIndexChanged.connect(lambda: self._set("app_model", self.s_m1.currentData()))
+        self.s_m2.currentIndexChanged.connect(lambda: self._set("fallback_model", self.s_m2.currentData()))
+        row.addWidget(self.s_m1); row.addWidget(QLabel("→ 한도를 다 쓰면")); row.addWidget(self.s_m2); row.addStretch(1)
+        form.addRow("모델", row)
         self.s_wake = self._check("wake", s, lambda on: self.listener.set_wake(on)); form.addRow('항상 듣기 ("페어리" 호출)', self.s_wake)
         self.s_tts = self._check("tts", s); form.addRow("음성으로 대답", self.s_tts)
         self.s_float = self._check("float", s, lambda on: self.sync_timer.start()); form.addRow("바탕화면 모드 (다른 화면에서는 눈만 떠 있기)", self.s_float)
@@ -356,7 +366,15 @@ class Main(QWidget):
         self.s_git = QComboBox(); [self.s_git.addItem(t, k) for k, t in (("merge", "별도 브랜치에서 작업 → 검토 통과 시 자동 병합"), ("branch", "별도 브랜치에 남기기만"), ("off", "폴더에서 직접 작업"))]
         self.s_git.setCurrentIndex(max(0, self.s_git.findData(s["git_mode"]))); self.s_git.currentIndexChanged.connect(lambda: self._set("git_mode", self.s_git.currentData()))
         form.addRow("git 저장소에서 일할 때", self.s_git)
-        l = QLabel("휴대폰 연결"); l.setObjectName("dim"); form.addRow(l)
+        l = QLabel("기기 연결 — 본체는 이 노트북, 다른 PC·휴대폰은 명령만 보냅니다"); l.setObjectName("dim"); form.addRow(l)
+        self.s_role = QComboBox(); [self.s_role.addItem(t, k) for k, t in (("main", "본체 — 모든 실행이 이 PC에서 일어납니다"), ("satellite", "보조 기기 — 말은 여기서, 실행은 본체에서"))]
+        self.s_role.setCurrentIndex(max(0, self.s_role.findData(s["role"]))); self.s_role.currentIndexChanged.connect(self._role_changed); form.addRow("이 PC의 역할", self.s_role)
+        row = QHBoxLayout(); self.s_main = QLineEdit(s["main_url"]); self.s_main.setPlaceholderText("본체 주소 또는 연동 아이디"); self.s_mkey = QLineEdit(s["main_key"]); self.s_mkey.setPlaceholderText("본체 접속 키")
+        mt = QPushButton("연결 확인"); mt.clicked.connect(self._main_test)
+        row.addWidget(self.s_main, 3); row.addWidget(self.s_mkey, 2); row.addWidget(mt); form.addRow("본체 (보조 기기일 때)", row)
+        self.s_link = self._check("link", s, lambda on: run_bg(hub.apply_remote)); form.addRow("다른 기기의 명령 받기 (본체일 때)", self.s_link)
+        self.s_screen = self._check("remote_screen", s); form.addRow("연결된 기기에 이 화면 보여 주기", self.s_screen)
+        self.s_link_info = QLabel(""); self.s_link_info.setObjectName("dim"); self.s_link_info.setWordWrap(True); self.s_link_info.setTextInteractionFlags(Qt.TextSelectableByMouse); form.addRow("", self.s_link_info)
         row = QHBoxLayout(); self.s_tg = QLineEdit(); self.s_tg.setEchoMode(QLineEdit.Password); self.s_tg.setPlaceholderText("저장됨 — 바꾸려면 새 토큰 입력" if s["telegram_token"] else "BotFather에서 받은 봇 토큰")
         tb = QPushButton("연결"); tb.clicked.connect(self._tg_save); tx = QPushButton("해제"); tx.clicked.connect(self._tg_clear)
         row.addWidget(self.s_tg, 1); row.addWidget(tb); row.addWidget(tx); form.addRow("텔레그램 봇", row)
@@ -665,6 +683,21 @@ class Main(QWidget):
             return self.open_note(m["label"])
         self._show_md(text); self.tabs.setCurrentIndex(2)
 
+    def _role_changed(self):
+        config.update_settings({"role": self.s_role.currentData(), "main_url": self.s_main.text().strip(), "main_key": self.s_mkey.text().strip()})
+        self.s_link_info.setText("역할을 바꿨습니다. Fairy를 다시 켜면 적용됩니다.")
+
+    def _main_test(self):
+        config.update_settings({"main_url": self.s_main.text().strip(), "main_key": self.s_mkey.text().strip()})
+
+        def job():
+            try:
+                st = remote.call("/api/state", timeout=15); msg = f"본체에 연결됐습니다 ({remote.base(True)}). 역할을 '보조 기기'로 두고 Fairy를 다시 켜면 됩니다."
+            except RuntimeError as e:
+                msg = str(e)
+            self.b.error.emit(msg)
+        run_bg(job)
+
     def _tg_save(self):
         t = self.s_tg.text().strip()
         if re.fullmatch(r"\d+:[\w-]{20,}", t):
@@ -804,6 +837,8 @@ class Main(QWidget):
     @staticmethod
     def _safe_handle(text):
         try:
+            if remote.is_satellite():                  # 보조 기기: 말은 여기서 듣고, 실행은 본체에서
+                return remote.command(text)
             return core.handle(text)
         except Exception as e:
             return {"say": f"처리 중 오류가 발생했습니다: {e}", "source": "local", "executed": []}
@@ -924,7 +959,9 @@ class Main(QWidget):
         self.tasks.blockSignals(False)
         u, c, s = st["usage"], st["claude"], st["settings"]
         used = u["input"] + u["output"]
-        path = {"app": "Claude 앱 로그인 연동", "api": "API 키 · " + s["model"]}.get(c["active"], "Claude 미연결")
+        mi = applogin.model_info()
+        now = mi["now"] + (f" (예비, {datetime.fromtimestamp(mi['until']).strftime('%H:%M')}까지)" if mi["until"] else "")
+        path = {"app": "Claude 앱 로그인 · " + now, "api": "API 키 · " + s["model"]}.get(c["active"], "Claude 미연결")
         self.usage.setText(f"{path} · 호출 {u['calls']}회 · {used:,}" + (f" / {s['daily_token_budget']:,}" if s["daily_token_budget"] else "") + f" 토큰 · 로컬 처리 {u.get('local', 0)}회")
         app = "로그인됨" if c["app"] else ("로그아웃 상태 — 터미널에서 claude auth login" if c["app_installed"] else "Claude Code 미설치")
         self.s_conn.setText(f"앱 로그인: {app} · API 키: {'있음' if c['api'] else '없음'} · 현재 사용: {({'app': '앱 로그인', 'api': 'API 키'}).get(c['active'], '없음')}")
@@ -936,6 +973,9 @@ class Main(QWidget):
         self.s_tg_info.setText(("오류: " + tg["error"]) if tg["error"] else
                                (f"@{tg['bot']} 연결됨 · " + ("이 채팅과 연결되어 있습니다" if s["telegram_chat"] else f"봇에게 이렇게 보내 등록하십시오:  /start {config.access_key()}")) if s["telegram_token"]
                                else "텔레그램에서 @BotFather에게 /newbot 으로 봇을 만들고 받은 토큰을 붙여 넣으십시오")
+        self.s_link_info.setText("보조 기기 모드 — 본체: " + (s["main_url"] or "미지정") if s["role"] == "satellite" else
+                                 (f"같은 와이파이의 다른 PC·휴대폰에서 열 주소 (접속 키 포함):\n{hub.lan_url()}\n다른 PC에 Fairy를 설치했다면 역할을 '보조 기기'로 하고 본체 주소에 {hub.lan_url(False)} , 접속 키에 {config.access_key()} 를 넣으십시오."
+                                  if hub.web["port"] else "꺼짐 — 켜면 다른 PC·휴대폰이 이 노트북에 명령할 수 있습니다"))
         t = tunnel.st
         self.s_remote_info.setText({"off": "꺼짐 — 켜면 같은 와이파이가 아니어도 휴대폰에서 접속할 수 있습니다", "starting": "연결 중… " + t["error"], "error": "오류: " + t["error"],
                                     "on": f"접속 주소 (접속 키 포함 — 남에게 보여 주지 마십시오):\n{hub.remote_url()}" + (f"\n{t['error']}" if t["error"] else "")}[t["status"]])
@@ -1012,7 +1052,19 @@ class Main(QWidget):
             store.open_url(url.toString())
 
     # ── 먼저 말 걸기 ──
+    def _on_remote_cmd(self, device, text, r):
+        """다른 PC·휴대폰에서 온 명령이 이 본체에서 실행됐다."""
+        self.add_msg("me", text, f"📡 {device}에서"); self.add_msg("fairy", r.get("say", ""), SRC.get(r.get("source"), "")); self.refresh()
+
+    def _on_remote_msg(self, m):
+        if m.get("type") == "nudge":
+            self._on_nudges([m])
+        elif m.get("type") == "activity":
+            self.brain.say(m["text"], "#9be8f2")
+
     def _nudge_job(self):
+        if remote.is_satellite():
+            return self.b.nudges.emit([])
         try:
             ns = nudge.tick()
         except Exception as e:
@@ -1042,6 +1094,15 @@ class Main(QWidget):
         if s["wake"]:
             self.listener.set_wake(True); self.idle()
         run_bg(self._nudge_job)
+        self.b.remote_cmd.connect(self._on_remote_cmd); self.b.remote_msg.connect(self._on_remote_msg)
+        if remote.is_satellite():                   # 보조 기기: 서버·오피스는 본체 몫. 여기서는 본체의 알림만 받는다
+            for i in (1, 2, 3, 5):
+                self.tabs.setTabVisible(i, False)
+            self.add_msg("fairy", "이 PC는 보조 기기입니다. 여기서 하신 말은 본체로 보내 본체에서 실행합니다.", "연결")
+            run_bg(lambda: remote.listen(self.b.remote_msg.emit, lambda: not self.quitting))
+            return
+        from . import server
+        server.on_remote = self.b.remote_cmd.emit
         hub.start(); tunnel.on_change = self.refresh
         if any(j["status"] in ("queued", "running") for j in office.load()["jobs"]):
             office.start(); office._wake.set()             # 꺼지기 전에 하던 업무를 이어서

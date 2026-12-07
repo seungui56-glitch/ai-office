@@ -35,6 +35,9 @@ function showTab(tab) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== 'tab-' + tab; });
   if (tab === 'notes' && !$('#note-list').children.length) loadNotes('');
+  if (tab === 'office') loadOffice();
+  if (tab === 'apps') loadApps();
+  watchScreen();
   layout();
 }
 
@@ -241,6 +244,57 @@ async function openNote(title, show) {
 }
 $('#note-view').addEventListener('click', (e) => { const t = e.target.closest('a[data-note]'); if (t) openNote(t.dataset.note, false); });
 
+// ── 오피스 (다른 기기에서 지시 → 본체에서 실행) ──
+const JOB = { waiting: '확인 필요', running: '진행 중', review: 'CEO 검토', queued: '대기', paused: '한도 대기', failed: '실패', stopped: '중단', done: '완료' };
+let office = null, curJob = null;
+const officeDo = (body) => api('/api/office', body).then(renderOffice).catch((e) => addMsg('fairy', e.message, '오류'));
+async function loadOffice() { try { renderOffice(await api('/api/office')); } catch {} }
+function renderOffice(o) {
+  office = o;
+  $('#o-company').replaceChildren(...o.companies.map((c) => { const op = el('option', '', c.name + ' · Lv.' + c.level + (c.open ? ' · 남은 업무 ' + c.open : '')); op.value = c.id; op.selected = c.id === o.company.id; return op; }));
+  $('#o-title').textContent = 'Lv.' + o.level + '  ' + o.title; $('#o-bar').style.width = Math.round(o.progress * 100) + '%';
+  $('#o-sub').textContent = '완수 ' + o.done + '건 · 누적 지식 ' + o.lessons + '건 · 직원 ' + o.staff.length + '/' + o.slots + '명' + (o.limit_until ? ' · Claude 한도 대기 중' : '');
+  $('#o-staff').replaceChildren(...o.staff.map((x) => { const li = el('li'); li.append(el('span', 't', x.name + ' · ' + x.role + ' Lv.' + x.level), el('span', 'm', x.live || '대기')); return li; }));
+  const who = $('#o-who').value; $('#o-who').replaceChildren(el('option', '', '담당 자동'), ...o.staff.map((x) => el('option', '', x.name))); $('#o-who').firstChild.value = ''; $('#o-who').value = who;
+  const order = Object.keys(JOB), jobs = [...o.jobs].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  $('#o-jobs').replaceChildren(...(jobs.length ? jobs.map((j) => { const li = el('li', 'link' + (j.status === 'done' ? ' done' : '')); li.append(el('span', 't', j.title), el('span', 'm', JOB[j.status] || j.status)); li.onclick = () => { curJob = j.id; showJob(); }; return li; }) : [el('li', 'empty', '아직 업무가 없습니다')]));
+  showJob();
+}
+function showJob() {
+  const j = office && office.jobs.find((x) => x.id === curJob); $('#o-detail').hidden = !j; if (!j) return;
+  $('#o-dtitle').textContent = j.title + ' — ' + (JOB[j.status] || j.status);
+  $('#o-reports').replaceChildren(...[j.question && '확인 필요: ' + j.question, j.result && '종합 보고: ' + j.result, ...[...j.reports].reverse().map((r) => r.at + ' ' + r.who + '  ' + r.text)].filter(Boolean).map((t) => el('p', '', t)));
+  $('#o-answer').hidden = j.status !== 'waiting'; $('#o-stop').hidden = !['queued', 'running', 'waiting', 'review'].includes(j.status); $('#o-retry').hidden = !['failed', 'stopped', 'paused'].includes(j.status);
+}
+$('#o-company').addEventListener('change', (e) => officeDo({ op: 'switch', company: e.target.value }));
+$('#o-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#o-input').value.trim(); if (!t) return; $('#o-input').value = ''; officeDo({ op: 'order', title: t, meeting: $('#o-meet').checked, staff: $('#o-who').value }); $('#o-meet').checked = false; });
+$('#o-answer').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#o-atext').value.trim(); if (t) { $('#o-atext').value = ''; officeDo({ op: 'answer', job: curJob, text: t }); } });
+$('#o-stop').addEventListener('click', () => officeDo({ op: 'cancel', job: curJob }));
+$('#o-retry').addEventListener('click', () => officeDo({ op: 'retry', job: curJob }));
+
+// ── 본체: 연결된 앱 조종, 본체 화면 보기, 처리 기록 ──
+let screenTimer = null, logSeeded = false;
+function addLog(m) { const li = el('li'); li.append(el('span', 'm', m.at), el('span', 't', m.text)); $('#a-log').prepend(li); while ($('#a-log').children.length > 40) $('#a-log').lastChild.remove(); }
+async function loadApps(light) {
+  let d; try { d = await api('/api/apps'); } catch { return; }
+  $('#a-list').replaceChildren(...(d.apps.length ? d.apps.map((a) => { const li = el('li'); li.append(el('span', 't', (a.running ? '● ' : '○ ') + a.name), el('span', 'm', a.doing ? '조종 중 — ' + a.doing : a.running ? '실행 중' : '꺼짐')); return li; }) : [el('li', 'empty', '본체의 앱 탭에서 프로그램을 먼저 연결해 주세요')]));
+  if (!light) { const cur = $('#a-name').value; $('#a-name').replaceChildren(...d.apps.map((a) => el('option', '', a.name))); if (cur) $('#a-name').value = cur; }
+  if (!logSeeded) { logSeeded = true; d.activity.forEach(addLog); }
+  $('#a-watch').disabled = !d.screen;
+}
+const appAct = async (action, args) => { const r = await api('/api/action', { action, args }); addMsg('fairy', r.say, '본체'); addLog({ at: '', text: r.say }); loadApps(true); };
+$('#a-launch').addEventListener('click', () => $('#a-name').value && appAct('launch_app', { name: $('#a-name').value }));
+$('#a-stop').addEventListener('click', () => appAct('app_stop', {}));
+$('#a-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#a-task').value.trim(); if (!t || !$('#a-name').value) return; $('#a-task').value = ''; appAct('app_task', { name: $('#a-name').value, task: t }); });
+function watchScreen() {
+  const on = $('#a-watch').checked && document.body.dataset.tab === 'apps' && !document.hidden;
+  $('#a-screen').hidden = !$('#a-watch').checked;
+  clearInterval(screenTimer); screenTimer = null;
+  const shot = () => { $('#a-screen').src = '/api/screen?key=' + encodeURIComponent(KEY) + '&t=' + Date.now(); };
+  if (on) { shot(); screenTimer = setInterval(shot, 2000); }
+}
+$('#a-watch').addEventListener('change', watchScreen); document.addEventListener('visibilitychange', watchScreen);
+
 // ── 실시간 알림 (Fairy가 먼저 말을 건다) ──
 async function nudge(n) {
   addMsg('fairy', n.say, '알림', 'nudge');
@@ -251,7 +305,9 @@ async function nudge(n) {
 }
 function connect() {
   const es = new EventSource('/api/events?key=' + encodeURIComponent(KEY));
-  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'nudge') nudge(m); else if (m.type === 'state') refresh(); };
+  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'nudge') nudge(m); else if (m.type === 'state') refresh();
+    else if (m.type === 'office') { if (document.body.dataset.tab === 'office') loadOffice(); }
+    else if (m.type === 'activity') { addLog(m); if (document.body.dataset.tab === 'apps') loadApps(true); } };
 }
 
 // ── 시작 ──

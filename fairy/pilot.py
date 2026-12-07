@@ -141,6 +141,15 @@ def _act(d: dict, scale: float) -> None:
 
 
 def _think(system: str, prompt: str, folder: str) -> dict:
+    try:
+        return _think1(system, prompt, folder)
+    except applogin.AppError as e:
+        if not applogin.switch_if_limited(str(e)):
+            raise
+    return _think1(system, prompt, folder)
+
+
+def _think1(system: str, prompt: str, folder: str) -> dict:
     """화면 그림을 Claude에게 보여 주고 다음 동작을 받는다 (앱 로그인 경로, 그림 읽기만 허용)."""
     exe = applogin.cli()
     if not exe:
@@ -150,8 +159,7 @@ def _think(system: str, prompt: str, folder: str) -> dict:
         f.write(system)
     cmd = [exe, "-p", "--output-format", "json", "--tools", "Read", "--allowedTools", "Read", "--no-session-persistence",
            "--strict-mcp-config", "--system-prompt-file", sp, "--effort", "low"]
-    if config.settings()["app_model"]:
-        cmd += ["--model", config.settings()["app_model"]]
+    cmd += applogin.model_flags()
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, cwd=folder,
                        env=applogin._env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:

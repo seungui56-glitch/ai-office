@@ -16,9 +16,11 @@ LOCK = threading.RLock()
 
 DEFAULT_SETTINGS = {
     "user_title": "마스터",
-    "model": os.environ.get("FAIRY_MODEL", "claude-opus-5-5"),
+    "model": os.environ.get("FAIRY_MODEL", "claude-fable-5-2"),   # API 키 경로의 주 모델
+    "api_fallback": "claude-opus-5-5",                             # API 키 경로: 주 모델이 한도·과부하일 때
     "backend": "auto",              # auto(앱 로그인 우선 → API 키) | app | api
-    "app_model": "",                # 앱 로그인 경로의 모델. 비우면 계정 기본값
+    "app_model": "fable",           # 앱 로그인 경로의 주 모델. 별칭(fable·opus·sonnet)은 늘 그 계열의 최신 버전
+    "fallback_model": "opus",       # 주 모델 한도를 다 쓰면 자동으로 넘어갈 모델. 비우면 넘어가지 않음
     "effort": os.environ.get("FAIRY_EFFORT", "medium"),
     "daily_token_budget": 300_000,  # 하루 Claude 토큰 상한 (입력+출력). 0이면 무제한
     "work_start": "10:00",          # 이 시각까지 업무를 시작 안 하면 재촉
@@ -37,6 +39,9 @@ DEFAULT_SETTINGS = {
     "wake": False,                  # 항상 듣기 ("페어리" 호출)
     "mini": False,                  # 창 없이 눈만 띄운 채 시작
     "telegram_token": "", "telegram_chat": "", "telegram_verbose": False,   # 텔레그램 봇 (토큰은 이 PC에만 저장)
+    "link": True, "link_port": 8765,    # 다른 기기(다른 PC·휴대폰)가 이 본체에 명령할 수 있게 서버를 켜 둔다
+    "remote_screen": True,              # 연결된 기기에서 본체 화면 보기 허용
+    "role": "main", "main_url": "", "main_key": "",   # main=본체(여기서 실행) | satellite=보조 기기(본체로 보냄)
     "remote": False, "remote_id": "",   # 인터넷 연동(터널) 켜기, 연동 아이디(6~30자)
     "git_mode": "merge",                # 직원이 git 저장소에서 일할 때: merge | branch | off
     "update_repo": "seungui56-glitch/ai-office", "update_branch": "fairy", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
@@ -72,8 +77,9 @@ def save_json(name: str, data) -> None:
         tmp.replace(p)
 
 
-LOCAL_ONLY = {"telegram_token", "telegram_chat", "telegram_verbose", "remote", "remote_id", "git_mode", "update_repo", "update_branch",
-              "auto_update", "knowledge_dir", "office_engine", "backend"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
+LOCAL_ONLY = {"link", "link_port", "remote_screen", "role", "main_url", "main_key", "telegram_token", "telegram_chat", "telegram_verbose", "remote", "remote_id", "git_mode", "update_repo", "update_branch",
+              "auto_update", "knowledge_dir", "office_engine", "backend",
+              "model", "api_fallback", "app_model", "fallback_model"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
 
 
 def settings() -> dict:
@@ -86,6 +92,8 @@ def update_settings(patch: dict) -> dict:
     cur = load_json("settings.json", {})
     for k, v in patch.items():
         if k == "backend" and v not in ("auto", "app", "api"):
+            continue
+        if k == "role" and v not in ("main", "satellite"):
             continue
         if k == "git_mode" and v not in ("merge", "branch", "off"):
             continue

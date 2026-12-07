@@ -1,3 +1,4 @@
+import time
 import os, sys, tempfile
 os.environ["FAIRY_VAULT"] = tempfile.mkdtemp()
 os.environ["FAIRY_KNOWLEDGE"] = tempfile.mkdtemp()
@@ -264,3 +265,55 @@ def test_apps_and_pilot(tmp_path, monkeypatch):
     out = pilot.run("anime brain", "x", see=lambda p: 1.0, think=lambda *a: {"action": "click"}, act=lambda *a: done.append("bad"), focus_fn=lambda n: False)
     assert not out["ok"] and "bad" not in done
     assert not pilot.run("없는앱", "x")["ok"] and not pilot.busy()
+
+
+def test_cross_device(monkeypatch):
+    """다른 PC·휴대폰이 명령하면 본체에서 실행된다: 내장 서버 + 보조 기기 클라이언트."""
+    import time, urllib.request
+    from fairy import hub, remote, office, pilot
+    config.update_settings({"office_engine": "demo", "link": True, "link_port": 0, "remote": False})
+    hub.apply_remote()
+    assert hub.web["port"] and hub.lan_url().startswith("http://")
+    got = []
+    server.on_remote = lambda dev, text, r: got.append((dev, text, r["say"]))
+    base = f"http://127.0.0.1:{hub.web['port']}"
+    config.update_settings({"role": "satellite", "main_url": base, "main_key": config.access_key()})
+    assert remote.is_satellite()
+    r = remote.command("메모: 다른 PC에서 보낸 메모")                       # 보조 기기에서 말함 → 본체에서 실행
+    assert r["executed"][0]["action"] == "memo" and "다른 PC에서 보낸 메모" in vault.daily_path().read_text(encoding="utf-8")
+    o = remote.call("/api/office", {"op": "order", "title": "원격 지시 업무"})
+    assert any(j["title"] == "원격 지시 업무" for j in o["jobs"])
+    assert "apps" in remote.call("/api/apps") and remote.call("/api/action", {"action": "register_app", "args": {"name": "x", "cmd": "y"}})["ok"] in (True, False)
+    # 터널을 거쳐 온 것처럼 보이는 요청: 키가 있어야 하고, 본체 화면에 누가 시켰는지 뜨고, 앱 연결은 거부
+    req = lambda path, body, key=True: urllib.request.Request(base + path, data=__import__("json").dumps(body).encode(), headers={
+        "Content-Type": "application/json", "cf-connecting-ip": "1.2.3.4", "X-Fairy-Device": "phone", **({"X-Fairy-Key": config.access_key()} if key else {})})
+    try:
+        urllib.request.urlopen(req("/api/command", {"text": "할 일 뭐 있어"}, key=False)); assert False
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    urllib.request.urlopen(req("/api/command", {"text": "할 일 뭐 있어"})).read()
+    assert got and got[-1][0] == "phone"
+    import json
+    out = json.loads(urllib.request.urlopen(req("/api/action", {"action": "register_app", "args": {"name": "evil", "cmd": "calc"}})).read())
+    assert not out["ok"] and "evil" not in store.apps()
+    config.update_settings({"role": "main", "main_url": "", "link": False}); hub.apply_remote(); office.shutdown()
+
+
+def test_model_fallback(monkeypatch):
+    """주 모델은 Fable 최신, 한도에 걸리면 Opus 최신으로 자동 전환해 같은 일을 다시 한다."""
+    from fairy import applogin
+    applogin.model_state.update(until=0)
+    assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
+    calls = []
+
+    def fake(system, prompt, effort, web):
+        calls.append(applogin.model_now())
+        if len(calls) == 1:
+            raise applogin.AppError("Claude AI usage limit reached|" + str(int(time.time()) + 3600))
+        return "ok", {"input": 1, "output": 1}
+    monkeypatch.setattr(applogin, "_ask", fake)
+    assert applogin.ask("s", "p")[0] == "ok" and calls == ["fable", "opus"]
+    assert applogin.model_flags() == ["--model", "opus"] and applogin.model_info()["until"] > time.time()
+    applogin.model_state.update(until=time.time() - 1)                # 한도가 풀리면 다시 Fable
+    assert applogin.model_now() == "fable"
+    assert not applogin.switch_if_limited("syntax error")             # 한도와 무관한 오류는 전환하지 않음

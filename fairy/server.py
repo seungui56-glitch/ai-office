@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, brain, config, core, nudge, office, store, vault
+from . import actions, brain, config, core, nudge, office, pilot, store, vault
 
 clients: set[asyncio.Queue] = set()
 pending: list[dict] = []  # 접속한 화면이 없을 때 쌓아 두는 알림
@@ -31,8 +31,30 @@ EMBEDDED = False          # 데스크톱 프로그램 안에서 돌 때는 알�
 
 def _office_event(kind, d):
     """오피스의 보고(완료·확인 요청)를 접속한 화면에 알림으로 보낸다."""
-    if kind in ("done", "ask") and isinstance(d, dict) and d.get("text") and _loop_ref:
+    if not isinstance(d, dict):
+        return
+    if kind in ("done", "ask") and d.get("text") and _loop_ref:
         _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["text"]})
+    elif kind == "report":
+        note_activity(f"[{d['who']}] {d['text']}")
+    if kind in ("state", "report", "done") and _loop_ref:
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "office"})
+
+
+def _pilot_event(kind, d):
+    note_activity(f"{d['app']} 조종 {d['n']}: {d['say']}" if kind == "step" else d.get("say", ""))
+    if kind == "done" and _loop_ref:
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["say"]})
+
+
+def _pulse_event(kind, d):
+    from . import pulse
+    if kind == "ask":
+        note_activity("▶ " + d["text"])
+    elif kind == "action":
+        note_activity(("명령 실행: " if d["ok"] else "명령 실패: ") + pulse.ACTION_KO.get(d["action"], d["action"]))
+    elif kind == "route":
+        note_activity("로컬 규칙으로 처리" if d["source"] == "local" else "Claude에게 명령 생성을 요청")
 
 
 async def _ticker():
@@ -51,7 +73,8 @@ async def lifespan(app: FastAPI):
     config.ensure_dirs()
     _loop_ref[:] = [asyncio.get_running_loop()]
     if _office_event not in office.listeners:
-        office.listeners.append(_office_event)
+        from . import pulse
+        office.listeners.append(_office_event); pilot.listeners.append(_pilot_event); pulse.listeners.append(_pulse_event)
     task = None if EMBEDDED else asyncio.create_task(_ticker())
     yield
     if task:
@@ -85,18 +108,89 @@ _json = core.to_json
 handle = core.handle
 
 
+on_remote = None          # 다른 기기에서 온 명령을 본체 화면에도 보여 주는 콜백 (device, text, reply)
+activity: list[dict] = []  # 최근 처리 기록 (다른 기기 화면에 그대로 보여 준다)
+
+
+def note_activity(text: str) -> None:
+    item = {"at": datetime.now().strftime("%H:%M:%S"), "text": str(text)[:200]}
+    activity.append(item); del activity[:-60]
+    if _loop_ref:
+        try:
+            _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "activity", **item})
+        except RuntimeError:
+            pass
+
+
+def _device(request: Request) -> str:
+    from urllib.parse import unquote
+    ua = request.headers.get("user-agent", "")
+    return unquote(request.headers.get("x-fairy-device", ""))[:30] or ("휴대폰" if "Mobile" in ua else "다른 기기")
+
+
 @app.post("/api/command")
-def api_command(body: dict):
+def api_command(body: dict, request: Request):
     if not isinstance(body.get("text"), str) or not body["text"].strip():
         raise HTTPException(400, "text required")
-    out = handle(body["text"])
+    out = handle(body["text"])               # 어디서 말했든 실행은 이 본체에서
+    if on_remote and not is_local(request):
+        on_remote(_device(request), body["text"], out)
     broadcast({"type": "state"})
     return out
 
 
+@app.get("/api/office")
+def api_office():
+    return _json(office.summary())
+
+
+@app.post("/api/office")
+def api_office_do(body: dict):
+    op, jid = body.get("op"), str(body.get("job") or "")
+    if op == "order" and str(body.get("title") or "").strip():
+        t = str(body["title"]).strip()
+        office.order(t.split("\n")[0], t, meeting=bool(body.get("meeting")), staff=str(body.get("staff") or ""))
+    elif op == "answer":
+        office.answer(jid, str(body.get("text") or ""))
+    elif op == "cancel":
+        office.cancel(jid)
+    elif op == "retry":
+        office.retry(jid)
+    elif op == "switch":
+        office.switch(str(body.get("company") or ""))
+    else:
+        raise HTTPException(400, "bad op")
+    return _json(office.summary())
+
+
+@app.get("/api/apps")
+def api_apps():
+    titles = pilot.windows()
+    return {"apps": [{"name": n, "cmd": a["cmd"], "running": pilot.is_running(n, titles), "doing": pilot.live.get(n, "")} for n, a in store.apps().items()],
+            "busy": pilot.busy(), "activity": activity[-30:], "screen": config.settings()["remote_screen"]}
+
+
+@app.get("/api/screen")
+def api_screen():
+    """본체 화면 한 장 (연결된 기기에서 본체가 무엇을 하는지 본다)."""
+    if not config.settings()["remote_screen"]:
+        raise HTTPException(403, "screen sharing off")
+    import io
+    from fastapi.responses import Response
+    try:
+        from PIL import ImageGrab
+        im = ImageGrab.grab().convert("RGB")
+    except Exception as e:
+        raise HTTPException(503, f"screen unavailable: {e}")
+    im.thumbnail((1280, 1280)); buf = io.BytesIO(); im.save(buf, "JPEG", quality=55)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/action")
-def api_action(body: dict):
+def api_action(body: dict, request: Request):
     """UI 버튼용 직접 실행 (체크박스, 업무 시작 버튼, 프로그램 등록 등)."""
+    if str(body.get("action")) in ("register_app", "remove_app") and not is_local(request):
+        return {"ok": False, "say": "프로그램 연결과 해제는 본체에서만 할 수 있습니다.", "action": body.get("action")}   # 밖에서 실행 명령을 심지 못하게
     r = actions.execute(str(body.get("action")), body.get("args") if isinstance(body.get("args"), dict) else {})
     broadcast({"type": "state"})
     return _json(r)
