@@ -1,5 +1,5 @@
 {
- "version": "2.6.0",
+ "version": "2.6.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "38489beb77b4c8f106961117cab584d4ec119e5791d1c1c8eca497ee864440bb",
+   "h": "cafd3026eabb75dfcf94184b37c8ae3d4615b280022ae9364771a0e5653eb479",
    "n": 22
   },
   {
@@ -43,8 +43,8 @@
   },
   {
    "p": "fairy/brainwidget.py",
-   "h": "dc3c23093b4ce321482a7f617096d33a3635ff4099eb0d8e05d87be484ca36c8",
-   "n": 25159
+   "h": "87d0c75a36a408e013f7b68986788f94194af5bba89e8c4602174efeaf8c947b",
+   "n": 25316
   },
   {
    "p": "fairy/config.py",
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "f3c3c6c04464d130041cc21e1b3b881cc863fcdc80b1df73829a13d64c166e3b",
-   "n": 92333
+   "h": "29df38333255d38511abcbae450a5d6dfc4951cedfbb4884549198cd71b03583",
+   "n": 93374
   },
   {
    "p": "fairy/eyewidget.py",
@@ -220,6 +220,11 @@
    "p": "web/app.js",
    "h": "de16f3aded6ce99bb9ce108d1efcead904d93fea00d72b0e2bf04430002a98f3",
    "n": 35932
+  },
+  {
+   "p": "web/brain.js",
+   "h": "fa766df0aef43a81b3f1263781232aaf1b5cc10b1547ddfd7b3094fe6b782d24",
+   "n": 15847
   },
   {
    "p": "web/eye.js",

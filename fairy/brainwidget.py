@@ -61,6 +61,7 @@ class BrainWidget(QWidget):
         self.setMouseTracking(True); self.setAttribute(Qt.WA_TranslucentBackground); self.setMinimumSize(200, 200)
         self.core_px = 0                  # 그 눈의 화면 반지름: 그 뒤에 가린 노드는 이름을 붙이지 않는다
         self.hide_core = False            # 창의 큰 눈이 중심에 겹쳐 있을 때는 중심 노드를 그리지 않는다
+        self.compact = False              # 좁은 창의 눈 주변: 처리 기록·통계 글자 없이 뇌만
         self.yaw, self.pitch, self.zoom = .5, -.12, 1.0
         self.ids: list[str] = []; self.idx: dict[str, int] = {}; self.meta: list[dict] = []
         self.pos = np.zeros((0, 3)); self.vel = np.zeros((0, 3)); self.heat = np.zeros(0); self.deg = np.zeros(0)
@@ -419,6 +420,8 @@ class BrainWidget(QWidget):
             if sub:
                 p.setPen(QColor("#7dffd9")); p.drawText(QPointF(x + r + 5, y + 4 + fm.height()), "▸ " + sub[:30])
         # 지금 일어나는 일 (실제 처리 기록)
+        if self.compact:
+            return
         now = time.time(); y = H - 14
         for t, text, col in reversed(self.lines):
             c = QColor(col); c.setAlpha(int(255 * max(.28, min(1., 1.25 - (now - t) / 40)))); p.setPen(c)

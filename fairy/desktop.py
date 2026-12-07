@@ -400,6 +400,7 @@ class Main(QWidget):
         # 대화
         chat = QWidget(); cv = QVBoxLayout(chat); cv.setContentsMargins(0, 8, 0, 0)
         self.scroll = QScrollArea(); self.scroll.setWidgetResizable(True); self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         inner = QWidget(); self.log = QVBoxLayout(inner); self.log.setContentsMargins(0, 0, 6, 0); self.log.setSpacing(8); self.log.addStretch()
         self.scroll.setWidget(inner); cv.addWidget(self.scroll, 1)
         chips = QHBoxLayout()
@@ -900,13 +901,14 @@ class Main(QWidget):
         if self.tabs.isTabVisible(4) == wide:                # 넓은 창에서는 왼쪽 무대가 곧 뇌 화면이라 '뇌' 탭이 필요 없다
             if wide and self.tabs.currentIndex() == 4:
                 self.tabs.setCurrentIndex(0)
-            self.tabs.setTabVisible(4, not wide); self.mini_btn.setVisible(wide); self.head.setContentsMargins(0, 0, 0 if wide else 48, 0)
+            self.tabs.setTabVisible(4, not wide); self.mini_btn.setVisible(wide); self.fs_btn.setVisible(wide);   # 좁은 창은 F11 self.head.setContentsMargins(0, 0, 0 if wide else 48, 0)
             self.tabs.tabBar().setStyleSheet("" if wide else "QTabBar::tab { padding: 9px 10px; }")
         if wide:
             side = min(h * .20, w * .12)                      # 눈은 뇌의 중심(=CEO Fairy)에 자리 잡는다
             self.eye.pad = .55; self.eye.place(QRectF(w * .26 - side / 2, h * .5 - side / 2, side, side))
             self.panel.setGeometry(QRectF(w * .52, m, w * .48 - m - 6, h - 2 * m).toRect())
-            self.brain.setGeometry(0, 0, round(w * .52), h); self.brain.hide_core = True; self.brain.core_px = side / 2; self.brain.show(); self.brain.lower()
+            self.brain.setGeometry(0, 0, round(w * .52), h); self.brain.hide_core = True; self.brain.core_px = side / 2; self.brain.compact = False
+            self.brain.show(); self.brain.lower()
             gap = 0
         else:
             side = min(w * .62, h * .34, 300)
@@ -918,7 +920,12 @@ class Main(QWidget):
             gap = round((hero_eye.bottom() - 26) * (1 - t))     # 패널의 탭 영역이 눈 아래로 내려가도록 위 여백을 준다
             if self.tabs.currentIndex() == 4:
                 top = 96 + gap
-                self.brain.setGeometry(0, top, w, h - top); self.brain.hide_core = False; self.brain.show(); self.brain.raise_()
+                self.brain.setGeometry(0, top, w, h - top); self.brain.hide_core = False; self.brain.compact = False; self.brain.show(); self.brain.raise_()
+            elif t < .98:                                         # 눈이 크게 떠 있으면 그 주변에 뇌 지도 (휴대폰 화면과 같게)
+                c = hero_eye.center(); bs = round(min(w * 1.15, side * 2.5))
+                self.brain.setGeometry(round(c.x() - bs / 2), round(c.y() - bs / 2), bs, bs)
+                self.brain.hide_core = True; self.brain.core_px = side / 2; self.brain.compact = True
+                self.brain.show(); self.brain.lower()
             else:
                 self.brain.hide()
         self.panel.layout().setContentsMargins(0, m, 0, 0)
@@ -930,6 +937,9 @@ class Main(QWidget):
     def resizeEvent(self, _):
         self.dock_t = 1.0 if self._want_dock() else 0.0
         self._layout()
+        for lab in self.scroll.widget().findChildren(QLabel):
+            if lab.property("natural"):
+                self._fit_msg(lab)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -953,14 +963,18 @@ class Main(QWidget):
         lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
         esc = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
         lab.setText(esc + (f'<br><span style="color:#9db4ea;font-size:11px">{meta}</span>' if meta else ""))
-        maxw = max(240, int(self.panel.width() * .78))
         widest = max(lab.fontMetrics().horizontalAdvance(line) for line in (text.split("\n") + [meta]))
-        lab.setFixedWidth(min(maxw, widest + 34))
+        lab.setProperty("natural", widest + 34); self._fit_msg(lab)
         row = QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0)
         (row.addStretch(), row.addWidget(lab)) if who == "me" else (row.addWidget(lab), row.addStretch())
         self.log.addLayout(row); self.msg_count += 1
         QTimer.singleShot(40, lambda: self.scroll.verticalScrollBar().setValue(self.scroll.verticalScrollBar().maximum()))
         self._retarget()
+
+    def _fit_msg(self, lab):
+        """말풍선 폭: 창 폭에 맞춘다 (창을 줄이면 같이 줄어 옆으로 넘치지 않는다)."""
+        maxw = max(200, int(self.panel.width() * .78))
+        lab.setFixedWidth(min(maxw, int(lab.property("natural") or maxw)))
 
     def send(self, text):
         text = text.strip()
