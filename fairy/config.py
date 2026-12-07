@@ -45,6 +45,7 @@ DEFAULT_SETTINGS = {
     "link": True, "link_port": 8765,    # 다른 기기(다른 PC·휴대폰)가 이 본체에 명령할 수 있게 서버를 켜 둔다
     "remote_screen": True,              # 연결된 기기에서 본체 화면 보기 허용
     "role": "main", "main_url": "", "main_key": "",   # main=본체(여기서 실행) | satellite=보조 기기(본체로 보냄)
+    "keep_awake": True,                 # 본체: 켜져 있는 동안 PC가 저절로 잠들지 않게 (휴대폰 원격 명령이 언제든 닿도록)
     "remote": False, "remote_id": "",   # 인터넷 연동(터널) 켜기, 연동 아이디(6~30자)
     "git_mode": "merge",                # 직원이 git 저장소에서 일할 때: merge | branch | off
     "update_repo": "seungui56-glitch/ai-office", "update_branch": "fairy", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)

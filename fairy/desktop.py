@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFil
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import __version__, mirror, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
+from . import __version__, mirror, tailnet, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
 from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
@@ -499,6 +499,10 @@ class Main(QWidget):
         row.addWidget(self.s_main, 3); row.addWidget(self.s_mkey, 2); row.addWidget(mt); form.addRow("본체 (보조 기기일 때)", row)
         self.s_link = self._check("link", s, lambda on: run_bg(hub.apply_remote)); form.addRow("다른 기기의 명령 받기 (본체일 때)", self.s_link)
         self.s_screen = self._check("remote_screen", s); form.addRow("연결된 기기에 이 화면 보여 주기", self.s_screen)
+        row = QHBoxLayout(); self.s_awake = self._check("keep_awake", s, lambda on: self._keep_awake())
+        fw = QPushButton("방화벽 열기 (Tailscale)"); fw.setToolTip("Tailscale 기기(100.x.x.x)에서 오는 연결만 8765 포트로 받도록 Windows 방화벽 규칙을 만듭니다 (관리자 확인 창이 뜹니다)")
+        fw.clicked.connect(self._firewall); row.addWidget(self.s_awake); row.addWidget(QLabel("켜져 있는 동안 PC가 저절로 잠들지 않게")); row.addStretch(); row.addWidget(fw)
+        form.addRow("어디서든 명령 받기", row)
         self.s_link_info = QLabel(""); self.s_link_info.setObjectName("dim"); self.s_link_info.setWordWrap(True); self.s_link_info.setTextInteractionFlags(Qt.TextSelectableByMouse); form.addRow("", self.s_link_info)
         row = QHBoxLayout(); self.s_tg = QLineEdit(); self.s_tg.setEchoMode(QLineEdit.Password); self.s_tg.setPlaceholderText("저장됨 — 바꾸려면 새 토큰 입력" if s["telegram_token"] else "BotFather에서 받은 봇 토큰")
         tb = QPushButton("연결"); tb.clicked.connect(self._tg_save); tx = QPushButton("해제"); tx.clicked.connect(self._tg_clear)
@@ -1170,8 +1174,14 @@ class Main(QWidget):
         self.s_tg_info.setText(("오류: " + tg["error"]) if tg["error"] else
                                (f"@{tg['bot']} 연결됨 · " + ("이 채팅과 연결되어 있습니다" if s["telegram_chat"] else f"봇에게 이렇게 보내 등록하십시오:  /start {config.access_key()}")) if s["telegram_token"]
                                else "텔레그램에서 @BotFather에게 /newbot 으로 봇을 만들고 받은 토큰을 붙여 넣으십시오")
+        ts = tailnet.refresh()
+        port = hub.web["port"] or s["link_port"]
+        ts_text = (f"■ 어디서든 (Tailscale): 휴대폰 앱의 '본체 주소'에  {ts['ip']}:{port}" + (f"  (또는 {ts['name']}:{port})" if ts["name"] else "")
+                   + f"  ·  접속 키  {config.access_key()}\n   휴대폰도 Tailscale을 켜 두면 데이터·와이파이 어디서든 이 PC에 명령할 수 있습니다.\n\n"
+                   if ts["ip"] else ("■ Tailscale이 꺼져 있습니다 — 이 PC에서 Tailscale을 켜면 어디서든 접속할 주소가 여기에 나옵니다.\n\n" if tailnet.installed()
+                   else "■ 어디서든 명령하려면: 이 PC와 휴대폰에 Tailscale을 설치하고 같은 계정으로 로그인하십시오 (tailscale.com).\n\n"))
         self.s_link_info.setText("보조 기기 모드 — 본체: " + (s["main_url"] or "미지정") if s["role"] == "satellite" else
-                                 (f"같은 와이파이의 다른 PC·휴대폰에서 열 주소 (접속 키 포함):\n{hub.lan_url()}\n다른 PC에 Fairy를 설치했다면 역할을 '보조 기기'로 하고 본체 주소에 {hub.lan_url(False)} , 접속 키에 {config.access_key()} 를 넣으십시오.\n안드로이드 앱: 휴대폰 브라우저에서 {hub.lan_url(False)}/fairy.apk 를 열어 설치하십시오."
+                                 ts_text + (f"같은 와이파이의 다른 PC·휴대폰에서 열 주소 (접속 키 포함):\n{hub.lan_url()}\n다른 PC에 Fairy를 설치했다면 역할을 '보조 기기'로 하고 본체 주소에 {hub.lan_url(False)} , 접속 키에 {config.access_key()} 를 넣으십시오.\n안드로이드 앱: 휴대폰 브라우저에서 {hub.lan_url(False)}/fairy.apk 를 열어 설치하십시오."
                                   if hub.web["port"] else "꺼짐 — 켜면 다른 PC·휴대폰이 이 노트북에 명령할 수 있습니다"))
         t = tunnel.st
         self.s_remote_info.setText({"off": "꺼짐 — 켜면 같은 와이파이가 아니어도 휴대폰에서 접속할 수 있습니다", "starting": "연결 중… " + t["error"], "error": "오류: " + t["error"],
@@ -1321,6 +1331,7 @@ class Main(QWidget):
         self.b.remote_cmd.connect(self._on_remote_cmd); self.b.remote_msg.connect(self._on_remote_msg)
         self.b.update_ready.connect(self._on_update_ready); updater.on_ready = self.b.update_ready.emit
         hub.start_updates()                         # 본체·보조 기기 모두 자동 업데이트
+        self._keep_awake(); tailnet.refresh()
         run_bg(lambda: (lambda m: m and print("[부품]", m))(updater.heal()))
         if remote.is_satellite():                   # 보조 기기: 서버·오피스는 본체 몫. 여기서는 본체의 알림만 받는다
             self.add_msg("fairy", "이 PC는 보조 기기입니다. 모든 화면이 본체(노트북)의 내용이고, 여기서 하신 말·지시는 본체에서 실행되어 진행 과정이 실시간으로 보입니다.", "연결")
@@ -1362,6 +1373,24 @@ class Main(QWidget):
         if not self.listener.wake:
             self.listener.stop()
         self.idle()
+
+    def _keep_awake(self):
+        """본체가 켜져 있는 동안 Windows가 저절로 절전에 들어가지 않게 한다 (화면은 꺼져도 된다). 노트북 덮개를 닫았을 때는 전원 설정을 따른다."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        on = config.settings()["keep_awake"] and not remote.is_satellite()
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+
+    def _firewall(self):
+        bat = config.ROOT / "scripts" / "firewall_tailscale.bat"
+        if sys.platform != "win32" or not bat.exists():
+            return self.add_msg("fairy", "방화벽 설정은 Windows 본체에서만 할 수 있습니다.", "안내")
+        try:
+            os.startfile(str(bat))                  # 스크립트가 스스로 관리자 확인 창을 띄운다
+            self.add_msg("fairy", "관리자 확인 창에서 '예'를 누르시면 Tailscale 기기만 들어올 수 있는 방화벽 규칙을 만듭니다.", "안내")
+        except OSError as e:
+            self.add_msg("fairy", f"방화벽 설정을 열지 못했습니다: {e}", "오류")
 
     def toggle_fullscreen(self, on=None):
         on = not self.isFullScreen() if on is None else on

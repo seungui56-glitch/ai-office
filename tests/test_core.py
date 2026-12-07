@@ -358,6 +358,10 @@ def test_shared_chat_history(monkeypatch):
     assert [h["me"] for h in after] == ["메모: 두 번째 기기"]
     assert not any(m.get("type") in ("chat", "state") for m in server.pending)    # 대화·상태 신호는 '놓친 알림'이 아니다
     assert json.loads(urllib.request.urlopen(base + "/api/graph").read())["nodes"]
+    h = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/health", headers={"cf-ray": "x"})).read())   # 키 없이도 연결 확인은 된다
+    assert h["ok"] and h["app"] == "Fairy" and set(h) == {"ok", "app", "version"}
+    from fairy import tailnet
+    assert tailnet.in_tailnet("100.101.2.3") and tailnet.in_tailnet("100.127.255.1") and not tailnet.in_tailnet("100.128.0.1") and not tailnet.in_tailnet("192.168.0.2")
     config.update_settings({"link": False}); hub.apply_remote()
 
 

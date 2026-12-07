@@ -9,6 +9,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -56,11 +59,13 @@ public class MainActivity extends Activity {
     private static final Pattern ID = Pattern.compile("^[a-z0-9가-힣_-]{6,30}$");
     private static final Pattern TUNNEL = Pattern.compile("^https://[a-z0-9-]+\\.(trycloudflare\\.com|lhr\\.life)$");
     private static final int LISTEN = 7, MIC = 8, UNKNOWN = 9;
-    private static final int APP_VERSION = 2;                 // AndroidManifest.xml 의 versionCode 와 같게
+    private static final int APP_VERSION = 3;                 // AndroidManifest.xml 의 versionCode 와 같게
     private static final String INSTALLED = "com.fairy.app.INSTALLED";
     private SpeechRecognizer sr;
     private long lastLevel = 0;
     private String pendingUpdate = "";
+    private String current = "";                               // 지금 연결하려는 본체 주소
+    private AlertDialog problem;
     private WebView web;
     private SharedPreferences prefs;
     private TextToSpeech tts;
@@ -82,7 +87,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
                 if (!req.isForMainFrame()) return;
                 if (isId(target()) && !retried) { retried = true; connect(); return; }   // 터널 주소가 바뀌었을 수 있다
-                setup("본체에 연결하지 못했습니다. 노트북에서 Fairy가 켜져 있는지 확인해 주십시오.");
+                diagnose();
             }
             @Override
             public void onPageFinished(WebView v, String url) { if (url != null && url.startsWith("http")) retried = false; }
@@ -104,7 +109,7 @@ public class MainActivity extends Activity {
             public void onDone(String id) { js("window.fairySpoke && window.fairySpoke()"); }
             public void onError(String id) { js("window.fairySpoke && window.fairySpoke()"); }
         });
-        if (target().length() == 0) setup("본체(노트북) Fairy의 설정 → '기기 연결'에 나오는 정보를 넣어 주십시오.");
+        if (target().length() == 0) setup("본체(노트북) Fairy의 설정 → '기기 연결'에 나오는 Tailscale 주소와 접속 키를 넣어 주십시오.\n(휴대폰에도 Tailscale을 켜 두면 데이터·와이파이 어디서든 연결됩니다)");
         else connect();
     }
 
@@ -268,12 +273,77 @@ public class MainActivity extends Activity {
 
     // ── 연결 ──
     private void load(String base) {
-        web.loadUrl(base.replaceAll("/+$", "") + "/?key=" + Uri.encode(key()));
+        current = base.replaceAll("/+$", "");
+        web.loadUrl(current + "/?key=" + Uri.encode(key()));
+    }
+
+    /** 사용자가 적은 본체 주소 → 실제 주소. 포트를 안 적었으면 Fairy 기본 포트(8765). 예: 100.101.2.3 → http://100.101.2.3:8765 */
+    static String address(String t) {
+        t = t.trim().replaceAll("/+$", "");
+        if (t.startsWith("https://")) return t;
+        if (!t.startsWith("http://")) t = "http://" + t;
+        String hostPart = t.substring(7);
+        int slash = hostPart.indexOf('/'); if (slash >= 0) hostPart = hostPart.substring(0, slash);
+        return hostPart.contains(":") ? t : t.replaceFirst("^(http://[^/]+)", "$1:8765");
+    }
+
+    static boolean tailnetHost(String base) {
+        String h = Uri.parse(base).getHost(); if (h == null) return false;
+        if (h.endsWith(".ts.net")) return true;
+        String[] p = h.split("\\.");
+        if (p.length != 4) return false;
+        try { int a = Integer.parseInt(p[0]), b = Integer.parseInt(p[1]); return a == 100 && b >= 64 && b <= 127; }
+        catch (NumberFormatException e) { return false; }
+    }
+
+    private boolean vpnOn() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    /** 연결이 안 될 때: 원인을 쉬운 말로 (휴대폰 Tailscale 꺼짐 / PC에 닿지 않음 / 인터넷 없음) */
+    private void diagnose() {
+        final String base = current;
+        new Thread(new Runnable() { public void run() {
+            boolean ts = tailnetHost(base), vpn = vpnOn(), up = false;
+            try { up = new JSONObject(get(base + "/health")).optBoolean("ok"); } catch (Exception ignored) {}
+            final String msg; final boolean openTs;
+            if (up) { msg = "PC에는 닿았지만 화면을 불러오지 못했습니다. 다시 시도해 주십시오."; openTs = false; }
+            else if (ts && !vpn) { msg = "휴대폰의 Tailscale이 꺼져 있습니다.\nTailscale 앱을 켠 뒤 '다시 시도'를 눌러 주십시오."; openTs = true; }
+            else if (ts) { msg = "PC에 닿지 않습니다.\n· PC가 꺼졌거나 잠들었는지\n· PC에서 Tailscale과 Fairy가 켜져 있는지\n확인해 주십시오."; openTs = false; }
+            else { msg = "본체에 연결하지 못했습니다.\n같은 와이파이가 아닐 때도 쓰려면 본체 Fairy 설정에 나오는 Tailscale 주소(100.x.x.x:8765)를 넣어 주십시오."; openTs = false; }
+            runOnUiThread(new Runnable() { public void run() { problem(msg, openTs); } });
+        } }).start();
+    }
+
+    private void problem(String msg, boolean openTs) {
+        if (problem != null && problem.isShowing()) problem.dismiss();
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("연결 안 됨").setMessage(msg).setCancelable(false)
+            .setPositiveButton("다시 시도", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) { retried = false; connect(); } })
+            .setNegativeButton("연결 정보 바꾸기", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) { setup("연결할 본체 정보를 바꿉니다."); } });
+        final Intent tsApp = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
+        if (openTs && tsApp != null) b.setNeutralButton("Tailscale 열기", new android.content.DialogInterface.OnClickListener() {
+            public void onClick(android.content.DialogInterface d, int w) { startActivity(tsApp); } });
+        problem = b.show();
+    }
+
+    @Override
+    protected void onResume() {                                  // Tailscale을 켜고 돌아오면 바로 다시 연결
+        super.onResume();
+        if (problem != null && problem.isShowing()) { problem.dismiss(); retried = false; connect(); }
     }
 
     private void connect() {
         final String t = target();
-        if (!isId(t)) { load(t.startsWith("http") ? t : "http://" + t); return; }
+        if (!isId(t)) { load(address(t)); return; }
         if (finding) return;
         finding = true;
         new Thread(new Runnable() { public void run() {
@@ -286,7 +356,8 @@ public class MainActivity extends Activity {
             final String url = found, msg = why;
             runOnUiThread(new Runnable() { public void run() {
                 finding = false;
-                if (url.length() == 0) setup(msg); else load(url);
+                if (url.length() == 0 && msg.startsWith("이 연동 아이디로")) load(address(t));   // 아이디가 아니라 Tailscale 이름(MagicDNS)일 수 있다
+                else if (url.length() == 0) setup(msg); else load(url);
             } });
         } }).start();
     }
@@ -336,7 +407,7 @@ public class MainActivity extends Activity {
         int pad = (int) (20 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad / 2, pad, 0);
         final EditText where = new EditText(this);
-        where.setHint("연동 아이디 또는 본체 주소");
+        where.setHint("본체 주소 (Tailscale: 100.x.x.x:8765)");
         where.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         where.setText(target());
         final EditText k = new EditText(this);

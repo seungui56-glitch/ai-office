@@ -1,5 +1,5 @@
 {
- "version": "2.6.3",
+ "version": "2.7.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "964600ccc63324256e592316956645d73cc6cad0fee4d348200d5c86685f0f0c",
-   "n": 15427
+   "h": "129d3d3ae7c6dc759d21754fe1bb8573e2ac0ee4e235e6965efa92ee293d61aa",
+   "n": 18149
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "b89e932cad7c8e10ab2f469c9418daecdce50062c0c998d5a57fa0ab7778eb59",
+   "h": "12d2965b41e7979a1682544d1f41d98a0bdc0d3d8512ce7c7a4f1bb897705b51",
    "n": 22
   },
   {
@@ -48,8 +48,8 @@
   },
   {
    "p": "fairy/config.py",
-   "h": "6ef73a1202834fdbf4745e9999e2f07866a299507be36abf7986e6306afc3124",
-   "n": 6235
+   "h": "162715e099e70bc3cc380be3de50b72893a6d8b3b3c75a2334240c8eca56709f",
+   "n": 6388
   },
   {
    "p": "fairy/core.py",
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "834dc6cbd8bb2bc2dd48acdf472d3c20bdc6fd3d82d3eb698d4d34b79a4e1873",
-   "n": 93517
+   "h": "8c18d48b1c99831016da679b0aaec3c0365eb543e0d2d77c3401883ff920267f",
+   "n": 96162
   },
   {
    "p": "fairy/eyewidget.py",
@@ -128,8 +128,8 @@
   },
   {
    "p": "fairy/server.py",
-   "h": "0d80011c559c63217a2fc287da267bae261b0943568d93f527e6cbbd9bf5d843",
-   "n": 17378
+   "h": "8d635dea86cef0b6891fddbdbc682ad59ba1dd801b30640e458f1fc387f95699",
+   "n": 17684
   },
   {
    "p": "fairy/skills.py",
@@ -218,7 +218,7 @@
   },
   {
    "p": "web/app.js",
-   "h": "de16f3aded6ce99bb9ce108d1efcead904d93fea00d72b0e2bf04430002a98f3",
+   "h": "8deab2eab54c1c88224e1fe4a41e22aed7b820efc973dc1c1134f8ed11145bfa",
    "n": 35932
   },
   {
@@ -233,7 +233,7 @@
   },
   {
    "p": "web/fairy.apk",
-   "h": "245e8bfcfc991b97481ff60a4290a1b1b65632b5c724a6040b7106298ad79269",
+   "h": "fb758c167e0e8d020c1fb83c981b3c0301688d5e7723e7c5c42c8ffb9e6e65a8",
    "n": 45560
   },
   {

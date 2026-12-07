@@ -393,6 +393,13 @@ def announce_version() -> None:
         _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "ver", "v": updater.disk_version()})
 
 
+@app.get("/health")
+def health():
+    """연결 확인용 (키 없이도 됨, 아무 정보도 내주지 않는다): 휴대폰 앱이 'PC에 닿는지'와 '키가 맞는지'를 나눠 알려 줄 때 쓴다."""
+    from . import __version__
+    return {"ok": True, "app": "Fairy", "version": __version__}
+
+
 @app.get("/fairy-proof")
 def fairy_proof(n: str = ""):
     """연동 아이디로 이 본체를 찾아온 기기에게: 접속 키를 아는 진짜 본체임을 증명한다 (키 자체는 보내지 않는다)."""
