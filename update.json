@@ -1,5 +1,5 @@
 {
- "version": "2.7.0",
+ "version": "2.7.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -13,8 +13,8 @@
   },
   {
    "p": "debug.bat",
-   "h": "78503f5e9fa924be8a98d7a355cb34e7ec97927214b91e64e1c8ba380d22875e",
-   "n": 756
+   "h": "afa3cd2863cc093c62c098c86de9787f01e97ef2ce46b1e26574f29601610b82",
+   "n": 740
   },
   {
    "p": "fairy.ico",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "12d2965b41e7979a1682544d1f41d98a0bdc0d3d8512ce7c7a4f1bb897705b51",
+   "h": "c91a521fa9816f804981b1654fbaedf0c4a30945b5ed8731d11ce22dffa540b0",
    "n": 22
   },
   {
@@ -142,6 +142,11 @@
    "n": 13537
   },
   {
+   "p": "fairy/tailnet.py",
+   "h": "4a3947e7ffabd47c1ce9ea6fb193521a233c2ba4501512b0f739ebe7f036bc23",
+   "n": 2847
+  },
+  {
    "p": "fairy/telegram.py",
    "h": "31f14a0fd043e3352f8db29ad7fae9c696a0f91a311996b941a13c2eb370a214",
    "n": 4039
@@ -183,8 +188,13 @@
   },
   {
    "p": "run.py",
-   "h": "7f74037710362a1a4af1b818c486738fc0edf45b39a97b1d2b2c293b38c04b51",
-   "n": 7334
+   "h": "24050c922094f8ac5e0f15ba8e4a3530a20c47c8b15b3264962febc534f4ccc9",
+   "n": 8012
+  },
+  {
+   "p": "scripts/firewall_tailscale.bat",
+   "h": "ec48dfbfc75c1d3a31538a514c62fa0626b5ce557d3058921d68cc57b5c9a8e4",
+   "n": 742
   },
   {
    "p": "scripts/make_update.py",

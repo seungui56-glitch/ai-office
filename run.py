@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from fairy import config
@@ -98,19 +99,32 @@ def make_cert(ip: str):
 
 
 def fail() -> int:
-    """창 없이 실행 중 오류가 나면 조용히 죽지 않고, 로그에 남기고 알림 창을 띄운다."""
+    """창 없이 실행 중 오류가 나면 조용히 죽지 않고, 오류 내용을 파일로 남겨 메모장으로 열고 알림 창을 띄운다."""
     import traceback
-    log = config.STATE / "fairy.log"
     text = traceback.format_exc()
-    try:
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] 시작 실패\n{text}")
-    except OSError:
-        pass
-    last = text.strip().splitlines()[-1]
-    msg = f"Fairy를 시작하지 못했습니다.\n\n{last}\n\n자세한 내용: {log}\n부품이 빠졌다면 install.bat을 다시 실행해 주세요."
+    entry = f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] Fairy 시작 실패\n{text}"
+    saved = ""
+    # 설치 폴더(늘 있음) → 볼트의 .fairy → 임시 폴더 순으로, 쓸 수 있는 곳에 남긴다
+    for d in (Path(__file__).resolve().parent, getattr(config, "STATE", None), Path(os.environ.get("TEMP", "/tmp"))):
+        if not d:
+            continue
+        try:
+            Path(d).mkdir(parents=True, exist_ok=True)
+            f = Path(d) / "fairy-error.txt"
+            with open(f, "a", encoding="utf-8") as fh:
+                fh.write(entry)
+            saved = str(f); break
+        except OSError:
+            continue
+    tail = "\n".join(text.strip().splitlines()[-4:])
+    msg = f"Fairy를 시작하지 못했습니다.\n\n{tail}\n\n오류 내용: {saved or '(저장하지 못함)'}\n이 내용을 그대로 알려 주시면 고치겠습니다."
     if platform.system() == "Windows":
-        import ctypes
+        import ctypes, subprocess
+        if saved:
+            try:
+                subprocess.Popen(["notepad.exe", saved])
+            except OSError:
+                pass
         ctypes.windll.user32.MessageBoxW(0, msg, "Fairy", 0x10)
     else:
         print(msg, file=sys.__stderr__ or sys.stderr)

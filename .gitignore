@@ -6,3 +6,4 @@ __pycache__/
 android/out/
 *.jks
 *.idsig
+fairy-error.txt
