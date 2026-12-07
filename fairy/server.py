@@ -55,6 +55,8 @@ def _pulse_event(kind, d):
         note_activity(("명령 실행: " if d["ok"] else "명령 실패: ") + pulse.ACTION_KO.get(d["action"], d["action"]))
     elif kind == "route":
         note_activity("로컬 규칙으로 처리" if d["source"] == "local" else "Claude에게 명령 생성을 요청")
+    elif kind == "model":
+        note_activity(f"모델 전환: {d['main']} → {d['now']}" + (" (한도 해제, 원래 모델로 복귀)" if d.get("back") else " (주 모델 한도)"))
 
 
 async def _ticker():

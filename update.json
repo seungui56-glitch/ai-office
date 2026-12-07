@@ -33,8 +33,8 @@
   },
   {
    "p": "fairy/applogin.py",
-   "h": "82da023cee95fdbf3e4bb6ce69ef3282c56f5d93299452af4a80d973d1878d5c",
-   "n": 10212
+   "h": "84fe2db66e2cbca4e42a0d5bbb4ea503df98734c0f06288a3acd13ffd404a5de",
+   "n": 10573
   },
   {
    "p": "fairy/brain.py",
@@ -43,8 +43,8 @@
   },
   {
    "p": "fairy/brainwidget.py",
-   "h": "de67329fe435127daa89f58149f95110104698b8b09fc0b1891266fa52d38f1b",
-   "n": 25031
+   "h": "dc3c23093b4ce321482a7f617096d33a3635ff4099eb0d8e05d87be484ca36c8",
+   "n": 25159
   },
   {
    "p": "fairy/config.py",
@@ -112,14 +112,19 @@
    "n": 1132
   },
   {
+   "p": "fairy/remote.py",
+   "h": "82331cee5a0f4e9c1856aaa0c6a04179f2c23e15b20bc9f3ce5a560e329fc35e",
+   "n": 2992
+  },
+  {
    "p": "fairy/router.py",
    "h": "c1840dc1812a6324813a320d99ab223a476319037d9128f942f1bd8282ce1667",
    "n": 8339
   },
   {
    "p": "fairy/server.py",
-   "h": "880af05c005be0c0744a546ba5d78eb5c5a98c3f56ca2f215e32e84a2f2e893a",
-   "n": 10520
+   "h": "561c9b0d8bde461c13d6dbbf2532d0f83df22466b3921905a8de7f4b09418bfb",
+   "n": 10707
   },
   {
    "p": "fairy/skills.py",

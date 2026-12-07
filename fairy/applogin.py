@@ -80,12 +80,21 @@ def on_fallback() -> bool:
 
 def model_now() -> str:
     main, fb = models()
-    return fb if on_fallback() else main
+    if on_fallback():
+        return fb
+    if model_state["until"]:                       # 예비 모델 기간이 끝났다: 주 모델로 복귀를 한 번 알린다
+        model_state.update(until=0.0, why="")
+        try:
+            from . import pulse
+            pulse.emit("model", main=fb, now=main, until=0, back=True)
+        except Exception:
+            pass
+    return main
 
 
 def model_flags() -> list[str]:
     main, fb = models()
-    if on_fallback():
+    if model_now() == fb and fb:
         return ["--model", fb]
     return ["--model", main] + (["--fallback-model", fb] if fb else [])     # 과부하·일시 장애는 CLI가 알아서 넘긴다
 

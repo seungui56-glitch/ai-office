@@ -301,7 +301,7 @@ def test_cross_device(monkeypatch):
 
 def test_model_fallback(monkeypatch):
     """주 모델은 Fable 최신, 한도에 걸리면 Opus 최신으로 자동 전환해 같은 일을 다시 한다."""
-    from fairy import applogin
+    from fairy import applogin, pulse
     applogin.model_state.update(until=0)
     assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
     calls = []
@@ -314,6 +314,9 @@ def test_model_fallback(monkeypatch):
     monkeypatch.setattr(applogin, "_ask", fake)
     assert applogin.ask("s", "p")[0] == "ok" and calls == ["fable", "opus"]
     assert applogin.model_flags() == ["--model", "opus"] and applogin.model_info()["until"] > time.time()
+    seen = []
+    pulse.listeners.append(lambda k, d: k == "model" and seen.append(d))
     applogin.model_state.update(until=time.time() - 1)                # 한도가 풀리면 다시 Fable
-    assert applogin.model_now() == "fable"
+    assert applogin.model_now() == "fable" and seen and seen[-1]["back"]
+    assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
     assert not applogin.switch_if_limited("syntax error")             # 한도와 무관한 오류는 전환하지 않음
