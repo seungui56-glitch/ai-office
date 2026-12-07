@@ -16,11 +16,11 @@ LOCK = threading.RLock()
 
 DEFAULT_SETTINGS = {
     "user_title": "마스터",
-    "model": os.environ.get("FAIRY_MODEL", "claude-fable-5-2"),   # API 키 경로의 주 모델
-    "api_fallback": "claude-opus-5-5",                             # API 키 경로: 주 모델이 한도·과부하일 때
+    "model": os.environ.get("FAIRY_MODEL", "claude-opus-5-5"),    # API 키 경로의 주 모델
+    "api_fallback": "",                                            # API 키 경로: 주 모델이 한도·과부하일 때 넘어갈 모델 (비우면 안 넘어감)
     "backend": "auto",              # auto(앱 로그인 우선 → API 키) | app | api
-    "app_model": "fable",           # 앱 로그인 경로의 주 모델. 별칭(fable·opus·sonnet)은 늘 그 계열의 최신 버전
-    "fallback_model": "opus",       # 주 모델 한도를 다 쓰면 자동으로 넘어갈 모델. 비우면 넘어가지 않음
+    "app_model": "opus",            # 앱 로그인 경로의 주 모델. 별칭(opus·fable·sonnet)은 늘 그 계열의 최신 버전
+    "fallback_model": "",           # 주 모델 한도를 다 쓰면 자동으로 넘어갈 모델. 비우면 넘어가지 않음
     "effort": os.environ.get("FAIRY_EFFORT", "medium"),
     "daily_token_budget": 300_000,  # 하루 Claude 토큰 상한 (입력+출력). 0이면 무제한
     "work_start": "10:00",          # 이 시각까지 업무를 시작 안 하면 재촉

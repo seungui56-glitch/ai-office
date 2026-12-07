@@ -300,9 +300,12 @@ def test_cross_device(monkeypatch):
 
 
 def test_model_fallback(monkeypatch):
-    """주 모델은 Fable 최신, 한도에 걸리면 Opus 최신으로 자동 전환해 같은 일을 다시 한다."""
+    """주 모델은 처음부터 Opus 최신. 예비 모델을 정해 두면 한도 때 자동 전환해 같은 일을 다시 한다."""
     from fairy import applogin, pulse
     applogin.model_state.update(until=0)
+    assert applogin.model_flags() == ["--model", "opus"]                 # 기본: Opus만, 넘어가지 않음
+    assert not applogin.switch_if_limited("Claude AI usage limit reached|" + str(int(time.time()) + 3600))
+    config.update_settings({"app_model": "fable", "fallback_model": "opus"})
     assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
     calls = []
 
@@ -320,3 +323,4 @@ def test_model_fallback(monkeypatch):
     assert applogin.model_now() == "fable" and seen and seen[-1]["back"]
     assert applogin.model_flags() == ["--model", "fable", "--fallback-model", "opus"]
     assert not applogin.switch_if_limited("syntax error")             # 한도와 무관한 오류는 전환하지 않음
+    config.update_settings({"app_model": "opus", "fallback_model": ""})

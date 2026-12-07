@@ -177,7 +177,7 @@ def _call(messages: list, effort: str, tools: bool = True):
     try:
         r = send(fb if use_fb else s["model"])
     except anthropic.APIStatusError as e:
-        # 주 모델(Fable)이 한도·과부하이거나 이 키로 쓸 수 없으면 예비 모델(Opus)로 넘어가 30분간 유지
+        # 주 모델이 한도·과부하이거나 이 키로 쓸 수 없으면 예비 모델(설정했을 때)로 넘어가 30분간 유지
         if use_fb or not fb or fb == s["model"] or e.status_code not in (403, 404, 429, 529):
             raise
         _api_fb["until"] = time.time() + 1800

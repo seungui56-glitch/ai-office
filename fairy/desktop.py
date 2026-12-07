@@ -335,10 +335,10 @@ class Main(QWidget):
         self.s_backend.setCurrentIndex(max(0, self.s_backend.findData(s["backend"])))
         self.s_backend.currentIndexChanged.connect(lambda: self._set("backend", self.s_backend.currentData()))
         form.addRow("Claude 호출 경로", self.s_backend); form.addRow("", self.s_conn)
-        MODELS = (("fable", "Fable 최신"), ("opus", "Opus 최신"), ("sonnet", "Sonnet 최신"))
+        MODELS = (("opus", "Opus 최신"), ("fable", "Fable 최신"), ("sonnet", "Sonnet 최신"))
         row = QHBoxLayout(); self.s_m1 = QComboBox(); self.s_m2 = QComboBox()
-        [self.s_m1.addItem(t, k) for k, t in MODELS]; [self.s_m2.addItem(t, k) for k, t in MODELS + (("", "넘어가지 않음"),)]
-        self.s_m1.setCurrentIndex(max(0, self.s_m1.findData(s["app_model"] or "fable"))); self.s_m2.setCurrentIndex(max(0, self.s_m2.findData(s["fallback_model"])))
+        [self.s_m1.addItem(t, k) for k, t in MODELS]; [self.s_m2.addItem(t, k) for k, t in (("", "넘어가지 않음"),) + MODELS]
+        self.s_m1.setCurrentIndex(max(0, self.s_m1.findData(s["app_model"] or "opus"))); self.s_m2.setCurrentIndex(max(0, self.s_m2.findData(s["fallback_model"])))
         self.s_m1.currentIndexChanged.connect(lambda: self._set("app_model", self.s_m1.currentData()))
         self.s_m2.currentIndexChanged.connect(lambda: self._set("fallback_model", self.s_m2.currentData()))
         row.addWidget(self.s_m1); row.addWidget(QLabel("→ 한도를 다 쓰면")); row.addWidget(self.s_m2); row.addStretch(1)

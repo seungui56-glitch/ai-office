@@ -1,5 +1,5 @@
 {
- "version": "2.2.0",
+ "version": "2.2.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "6cc180d003d535d423a34d45c66a6d126ffb4d0638f1ac86b5ef32102212b451",
-   "n": 13068
+   "h": "f53e088203ddeb6a107de465a5e4e2a393edece8aadca331ebf09acf2c95ff33",
+   "n": 13150
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "0ca93ed5bfab66c245c458b526827b4e612f204434adff82f470195b0be3b8cd",
+   "h": "e1daaf2930e06ea7b2cdb5a3ea162235dcf1b08f23d5838a48b33cbc5e9ad23e",
    "n": 22
   },
   {
@@ -33,13 +33,13 @@
   },
   {
    "p": "fairy/applogin.py",
-   "h": "84fe2db66e2cbca4e42a0d5bbb4ea503df98734c0f06288a3acd13ffd404a5de",
-   "n": 10573
+   "h": "6ae6b67ca92545c8b10b240cf98bb47dcee2626e5f8d535cdc192bd1c4886f1f",
+   "n": 10557
   },
   {
    "p": "fairy/brain.py",
-   "h": "7e2d29867b1d743be660d4e766c7adcdb65f3d79e0dd613275fedda21874f0fd",
-   "n": 20993
+   "h": "a4a8a5850ae46c9cc97d853c96b4b4eec798d5d079a2c3029403a29207c1b933",
+   "n": 20998
   },
   {
    "p": "fairy/brainwidget.py",
@@ -48,8 +48,8 @@
   },
   {
    "p": "fairy/config.py",
-   "h": "9b4899b7f00bb271932520badedadd6e00808265fc9840729ccbb98950593913",
-   "n": 5610
+   "h": "c114538edc9db3c7c3c05c8310eb929b2c0694b54c817d1fcff3b8f23a886165",
+   "n": 5653
   },
   {
    "p": "fairy/core.py",
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "932266b46bfebcc42168ca1d5f109b866c6bdb7755839deee488e80a19473938",
-   "n": 75761
+   "h": "6a9c87f64b80900d8647601f4c8d1a801d8b9d769608d48dc029eb4c35ca2f0f",
+   "n": 75760
   },
   {
    "p": "fairy/eyewidget.py",

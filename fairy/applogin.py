@@ -63,13 +63,13 @@ class AppError(Exception):
     pass
 
 
-# ── 모델 선택: 주 모델(Fable 최신)을 쓰다가 한도를 다 쓰면 예비 모델(Opus 최신)로 자동 전환, 한도가 풀리면 복귀 ──
+# ── 모델 선택: 주 모델(기본 Opus 최신). 예비 모델을 정해 두면 한도 때 자동 전환, 한도가 풀리면 복귀 ──
 model_state = {"until": 0.0, "why": ""}      # until: 이 시각까지는 예비 모델을 쓴다
 
 
 def models() -> tuple[str, str]:
     s = config.settings()
-    main = s["app_model"].strip() or "fable"
+    main = s["app_model"].strip() or "opus"
     fb = s["fallback_model"].strip()
     return main, ("" if fb == main else fb)
 
