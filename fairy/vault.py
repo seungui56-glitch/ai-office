@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from . import config
+from . import config, pulse
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
 _BAD = re.compile(r'[\\/:*?"<>|#^\[\]\r\n\t]')
@@ -75,6 +75,7 @@ def save_note(title: str, content: str, tags: list[str] | None = None, links: li
         p.write_text(text, encoding="utf-8")
     if folder == "Notes":
         daily_append(f"- {now:%H:%M} 노트 {'생성' if created else '추가'}: [[{title}]]")
+    pulse.emit("note", title=title, created=created)
     return {"title": title, "created": created, "path": str(p.relative_to(config.VAULT))}
 
 
@@ -145,6 +146,35 @@ def search(query: str, limit: int = 8) -> list[dict]:
                     "mtime": p.stat().st_mtime})
     out.sort(key=(lambda x: (-x["score"], -x["mtime"])) if words else (lambda x: -x["mtime"]))
     return out[:limit]
+
+
+_STOP = set("오늘 내일 모레 어제 지금 이번 다음 그리고 그래서 뭐야 뭐지 어때 해줘 해주세요 알려줘 알려 정리 관련 대해 대한 페어리 좀 것 수 거 저장 메모 노트".split())
+_JOSA = re.compile(r"(으로|에서|에게|한테|까지|부터|이랑|하고|은|는|이|가|을|를|에|의|로|와|과|도|만|랑)$")
+
+
+def related(text: str, limit: int = 5) -> list[str]:
+    """말한 내용과 이어지는 기존 노트를 찾는다 (조사 제거 후 제목·본문 대조). 대화 기록(Log)은 제외."""
+    words = set()
+    for w in re.findall(r"[0-9A-Za-z가-힣]{2,}", text.lower()):
+        w2 = _JOSA.sub("", w)
+        for x in (w, w2):
+            if len(x) >= 2 and x not in _STOP and not x.isdigit():
+                words.add(x)
+    if not words:
+        return []
+    out = []
+    for p in _all_files():
+        if "Log" in p.parts:
+            continue
+        try:
+            low = p.read_text(encoding="utf-8").lower()
+        except OSError:
+            continue
+        stem = p.stem.lower()
+        score = sum(6 * (w in stem) + min(3, low.count(w)) for w in words)
+        if score >= 3:
+            out.append((score, p.stat().st_mtime, p.stem))
+    return [t for _, _, t in sorted(out, reverse=True)[:limit]]
 
 
 def read_special(name: str) -> str:

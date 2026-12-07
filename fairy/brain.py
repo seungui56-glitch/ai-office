@@ -8,7 +8,7 @@ import anthropic
 import json
 import re
 
-from . import actions, applogin, config, store, timeparse, vault
+from . import actions, applogin, config, store, timeparse, vault, pulse
 
 _client: anthropic.Anthropic | None = None
 _history: list[tuple[str, str]] = []  # 최근 대화 (텍스트만 — 토큰 절약)
@@ -53,6 +53,10 @@ SYSTEM = """당신은 'Fairy'. 사용자의 PC에서 돌아가는 개인 AI 비�
 - 단순 명령은 로컬 프로그램이 이미 처리한다. 당신에게 온 요청은 해석이 필요하거나, 리서치·생각이 필요한 것이다.
 - 리서치는 web_search로 근거를 확인한다. 결과가 길면 save_note로 정리해 저장하고(출처 URL 포함, 관련 노트는 links로 연결) 말로는 요약만 한다.
 - 답하기 전에 관련 기록이 있을 법하면 search_notes / read_note로 볼트를 먼저 확인한다.
+
+# 오피스 (당신은 CEO)
+- 당신은 AI 오피스의 CEO다. 조사·제작·문서화가 섞인 큰 일이나, 파일·코드를 실제로 만들어야 하는 일은 직접 길게 답하지 말고 office_order로 직원에게 맡긴다. 간단한 질문과 짧은 리서치는 직접 처리한다.
+- 맡긴 뒤에는 "접수했다"는 사실만 짧게 말한다. 결과는 끝나면 따로 보고된다.
 
 # 진화
 - {title}의 취향·습관·환경·사람·프로젝트에 대해 새로 알게 된 지속적인 사실은 remember로 기록한다(kind=profile). 목표나 방향성은 kind=goal.
@@ -106,6 +110,10 @@ TOOLS = [
           {"phrase": {"type": "string", "description": "사용자가 말한 표현 그대로"},
            "commands": {"type": "array", "items": {"type": "object", "properties": {
                "action": S, "args": {"type": "object"}}, "required": ["action"]}}}, ("phrase", "commands")),
+    _tool("office_order", "여러 단계가 필요하거나 파일·코드를 실제로 만들어야 하는 큰 일을 오피스 직원들에게 맡긴다. "
+          "당신(CEO)이 배분·검토하며, 끝나면 자동으로 보고된다. detail에 요구사항을 빠짐없이 적는다. folder는 작업할 폴더 경로(선택).",
+          {"title": S, "detail": S, "folder": S}, ("title", "detail")),
+    _tool("office_status", "오피스 현황(회사 레벨, 진행 중·확인 필요 업무).", {}),
     {"type": "web_search_20260318", "name": "web_search", "max_uses": 5},
 ]
 
@@ -114,6 +122,9 @@ def _system() -> str:
     s = config.settings()
     return SYSTEM.format(title=s["user_title"], profile=vault.read_special("Profile")[-3000:] or "(아직 없음)",
                          goals=vault.read_special("Goals")[-2000:] or "(아직 없음)")
+
+
+related_hint: list[str] = []        # core가 채운다: 이번 말과 이어지는 노트 제목
 
 
 def _context() -> str:
@@ -128,7 +139,8 @@ def _context() -> str:
             f"오늘·내일 일정: {'; '.join(e['start'][5:].replace('T', ' ') + ' ' + e['title'] for e in evs) or '없음'}\n"
             f"남은 할 일({len(ts)}): {'; '.join(t['title'] for t in ts[:10]) or '없음'}\n"
             f"근무: {'진행 중 ' + str(w['current_min']) + '분째' if w['working'] else '쉬는 중'}, 오늘 누적 {w['today_min']}분\n"
-            f"실행 가능한 프로그램: {', '.join(names)}")
+            f"실행 가능한 프로그램: {', '.join(names)}"
+            + (f"\n이번 말과 이어질 수 있는 기존 노트(필요하면 read_note로 열람): {', '.join(related_hint)}" if related_hint else ""))
 
 
 def budget_left() -> bool:
@@ -258,7 +270,8 @@ def _think_app(user_text: str, effort: str) -> dict:
     prompt = (f"[이전 대화]\n{past}\n" if past else "") + f"{_context()}\n\n[{T}의 말]\n{user_text}"
     executed, shown, say = [], {}, ""
     try:
-        for _ in range(3):
+        for n in range(3):
+            pulse.emit("think", round=n + 1)
             text, u = applogin.ask(system, prompt, effort, config.settings()["app_model"])
             store.add_usage(calls=1, inp=u["input"], out=u["output"])
             d = _parse_app(text)

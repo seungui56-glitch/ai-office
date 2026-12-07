@@ -17,7 +17,19 @@ TTL = 120  # 로그인 상태 재확인 간격(초)
 
 
 def cli() -> str | None:
-    return shutil.which("claude")
+    """Claude Code 실행 파일. 아이콘으로 켜면 PATH가 달라 못 찾을 수 있어 흔한 설치 위치도 직접 본다."""
+    exe = shutil.which("claude")
+    if exe:
+        return exe
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        cands = [os.path.join(home, ".local", "bin", "claude.exe"),
+                 os.path.join(os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming")), "npm", "claude.cmd"),
+                 os.path.join(home, ".claude", "local", "claude.exe")]
+    else:
+        cands = [os.path.join(home, ".local", "bin", "claude"), os.path.join(home, ".claude", "local", "claude"),
+                 "/usr/local/bin/claude", "/opt/homebrew/bin/claude"]
+    return next((c for c in cands if os.path.exists(c)), None)
 
 
 def _env() -> dict:
@@ -82,3 +94,60 @@ def ask(system: str, prompt: str, effort: str = "medium", model: str = "", web: 
     u = d.get("usage") or {}
     return str(d.get("result") or ""), {"input": (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
                                          "output": u.get("output_tokens") or 0}
+
+
+def run_worker(prompt: str, cwd: str, on_text=None, on_tool=None, resume: str = "", model: str = "",
+               mode: str = "acceptEdits", stop=None, timeout: int = 1800) -> dict:
+    """오피스 직원 한 명의 작업 실행: Claude Code를 작업 폴더에서 돌리고, 말과 도구 사용을 실시간으로 넘겨준다.
+
+    돌려주는 값: {ok, text(마지막 답), all(전체 말), session, input, output, error}
+    """
+    exe = cli()
+    if not exe:
+        raise AppError("Claude Code가 설치되어 있지 않습니다.")
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", mode, "--strict-mcp-config"]
+    if resume:
+        cmd += ["--resume", resume]
+    if model:
+        cmd += ["--model", model]
+    os.makedirs(cwd, exist_ok=True)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        p = subprocess.Popen(cmd, cwd=cwd, env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=flags)
+    except OSError as e:
+        raise AppError(str(e))
+    p.stdin.write(prompt); p.stdin.close()
+    out = {"ok": False, "text": "", "all": "", "session": resume, "input": 0, "output": 0, "error": ""}
+    started = time.time()
+    for line in p.stdout:
+        if (stop and stop()) or time.time() - started > timeout:
+            p.kill(); out["error"] = "중단됨" if stop and stop() else "시간 초과"
+            break
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        kind = ev.get("type")
+        if ev.get("session_id"):
+            out["session"] = ev["session_id"]
+        if kind == "assistant":
+            for b in (ev.get("message") or {}).get("content") or []:
+                if b.get("type") == "text" and b.get("text", "").strip():
+                    out["all"] += b["text"] + "\n"
+                    if on_text:
+                        on_text(b["text"])
+                elif b.get("type") == "tool_use" and on_tool:
+                    on_tool(b.get("name", ""), b.get("input") or {})
+        elif kind == "result":
+            u = ev.get("usage") or {}
+            out.update(ok=not ev.get("is_error"), text=str(ev.get("result") or ""),
+                       input=(u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
+                       output=u.get("output_tokens") or 0)
+            if ev.get("is_error"):
+                out["error"] = str(ev.get("result") or ev.get("subtype"))[:300]
+    p.wait()
+    if not out["ok"] and not out["error"]:
+        out["error"] = "응답 없음"
+        _status["at"] = 0
+    return out

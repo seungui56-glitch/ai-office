@@ -14,10 +14,11 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QGuiApplication, QIco
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSpinBox,
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import actions, brain, config, core, nudge, store, timeparse, vault, voice
+from . import actions, brain, config, core, nudge, office, store, timeparse, vault, voice
+from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
 APP_ID = "fairy-desktop"
@@ -40,6 +41,8 @@ QPushButton#chip:hover { color: #fff; border-color: #4d8dff; }
 QListWidget, QTextBrowser, QFrame#card { background: rgba(8,26,92,140); border: 1px solid rgba(160,195,255,46); border-radius: 14px; padding: 6px; }
 QListWidget::item { padding: 7px 6px; border-bottom: 1px solid rgba(160,195,255,30); }
 QListWidget::item:selected { background: rgba(77,141,255,60); }
+QProgressBar { background: rgba(3,14,56,170); border: 1px solid rgba(160,195,255,50); border-radius: 5px; max-height: 8px; min-height: 8px; }
+QProgressBar::chunk { background: #ffd166; border-radius: 4px; }
 QLabel#dim, QCheckBox#dim { color: #9db4ea; font-size: 12px; }
 QLabel#brand { font-weight: 700; letter-spacing: 5px; font-size: 13px; }
 QLabel#big { font-size: 26px; font-weight: 700; }
@@ -66,6 +69,22 @@ class Bridge(QObject):
     audio = Signal(str, str)      # (mp3 경로 또는 "", 원문)
     spoken = Signal()
     refreshed = Signal(dict)
+    office = Signal(str, object)
+
+
+def staff_icon(tint: str, busy: bool, size=44) -> QIcon:
+    """직원 = 작은 눈. 색으로 구분하고, 일하는 중이면 테두리가 밝아진다."""
+    pm = QPixmap(size, size); pm.fill(Qt.transparent)
+    p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing); p.translate(size / 2, size / 2); p.scale(size / 200, size / 200)
+    c = QColor(tint); p.setPen(Qt.NoPen)
+    for r, col in ((96, QColor("#7dffd9") if busy else c.darker(160)), (84, c.darker(210)), (58, QColor("#ecf1ff")), (38, c.lighter(130)), (27, c), (16, c.darker(180))):
+        p.setBrush(col); p.drawEllipse(QPoint(0, 0), r, r)
+    p.setBrush(QColor("#f3f6ff")); p.drawEllipse(QPoint(17, 17), 11, 11); p.end()
+    return QIcon(pm)
+
+
+JOB_KO = {"waiting": ("확인 필요", "#ffd166"), "running": ("진행 중", "#7dffd9"), "review": ("CEO 검토", "#c9a6ff"), "queued": ("대기", "#9db4ea"),
+          "failed": ("실패", "#ff8f8f"), "stopped": ("중단", "#ff8f8f"), "done": ("완료", "#6f86c4")}
 
 
 def run_bg(fn, *a):
@@ -210,6 +229,7 @@ class Main(QWidget):
 
         self.anim = QVariantAnimation(self); self.anim.setDuration(650); self.anim.setEasingCurve(QEasingCurve.InOutCubic)
         self.anim.valueChanged.connect(self._set_dock)
+        self.brain = BrainWidget(self); self.brain.open_node.connect(self._open_node)
         self.eye = EyeWidget(self); self.eye.clicked.connect(self.toggle_mic)
         self.panel = QWidget(self); self.panel.setObjectName("panel")
         self.mini = Mini(self)
@@ -228,6 +248,9 @@ class Main(QWidget):
         self.b.vstate.connect(self.set_status); self.b.error.connect(lambda m: self.add_msg("fairy", m, "안내"))
         self.b.nudges.connect(self._on_nudges); self.b.audio.connect(self._on_audio); self.b.spoken.connect(self._done_speaking)
         self.b.refreshed.connect(self._render)
+        self.b.office.connect(self._on_office); office.listeners.append(self.b.office.emit)
+        self.office_timer = QTimer(self); self.office_timer.setSingleShot(True); self.office_timer.setInterval(150)
+        self.office_timer.timeout.connect(self._render_office); self._render_office()
 
         self.clock_timer = QTimer(self); self.clock_timer.timeout.connect(self._tick_clock); self.clock_timer.start(1000)
         self.nudge_timer = QTimer(self); self.nudge_timer.timeout.connect(lambda: run_bg(self._nudge_job)); self.nudge_timer.start(60_000)
@@ -237,16 +260,16 @@ class Main(QWidget):
     # ── 화면 구성 ──
     def _build_panel(self):
         v = QVBoxLayout(self.panel); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(8)
-        head = QHBoxLayout()
+        self.head = head = QHBoxLayout()
         self.brand = QLabel("FAIRY"); self.brand.setObjectName("brand")
         self.status = QLabel("대기 중"); self.status.setObjectName("dim")
         self.clock = QLabel(""); self.clock.setObjectName("dim")
-        mini_btn = QPushButton("눈만 남기기"); mini_btn.setObjectName("chip"); mini_btn.setToolTip("창을 숨기고 화면 구석에 떠 있는 눈만 남깁니다")
+        self.mini_btn = mini_btn = QPushButton("눈만 남기기"); mini_btn.setObjectName("chip"); mini_btn.setToolTip("창을 숨기고 화면 구석에 떠 있는 눈만 남깁니다")
         mini_btn.clicked.connect(lambda: self.set_mini(True))
         head.addWidget(self.brand); head.addWidget(self.status); head.addStretch(); head.addWidget(self.clock); head.addWidget(mini_btn)
         v.addLayout(head)
 
-        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True); self.tabs.currentChanged.connect(lambda _: self._retarget())
+        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True); self.tabs.currentChanged.connect(lambda _: (self._retarget(), self._layout()))
         v.addWidget(self.tabs, 1)
 
         # 대화
@@ -293,6 +316,9 @@ class Main(QWidget):
         nv.addWidget(self.note_list, 1); nv.addWidget(self.note_view, 1)
         self.tabs.addTab(notes, "노트")
 
+        self._build_office()
+        self.brain_tab = QWidget(); self.tabs.addTab(self.brain_tab, "뇌")     # 좁은 창에서만: 넓은 창은 왼쪽 무대가 뇌
+
         # 설정
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -321,6 +347,12 @@ class Main(QWidget):
         self.s_budget = QSpinBox(); self.s_budget.setRange(0, 50_000_000); self.s_budget.setSingleStep(50_000); self.s_budget.setValue(s["daily_token_budget"])
         self.s_budget.editingFinished.connect(lambda: self._set("daily_token_budget", self.s_budget.value())); form.addRow("하루 토큰 한도 (0=무제한)", self.s_budget)
         r = QPushButton("지금 회고하기"); r.clicked.connect(self._reflect); form.addRow("", r)
+        self.s_engine = QComboBox(); [self.s_engine.addItem(t, k) for k, t in (("claude", "Claude Code — 직원이 실제로 작업"), ("demo", "데모 — 화면 시험용 가짜 작업"))]
+        self.s_engine.setCurrentIndex(max(0, self.s_engine.findData(s["office_engine"])))
+        self.s_engine.currentIndexChanged.connect(lambda: self._set("office_engine", self.s_engine.currentData())); form.addRow("오피스 작업 엔진", self.s_engine)
+        row = QHBoxLayout(); self.s_know = QLineEdit(str(office.KNOW)); self.s_know.setReadOnly(True)
+        kb = QPushButton("변경"); kb.clicked.connect(self._pick_know); ko = QPushButton("열기"); ko.clicked.connect(lambda: store.open_url(QUrl.fromLocalFile(str(office.KNOW)).toString()))
+        row.addWidget(self.s_know, 1); row.addWidget(kb); row.addWidget(ko); form.addRow("누적 지식 폴더", row)
         l = QLabel("프로그램 등록 — 여기 등록한 것만 실행됩니다  (더블클릭: 삭제)"); l.setObjectName("dim"); form.addRow(l)
         self.apps = QListWidget(); self.apps.setMaximumHeight(130); self.apps.itemDoubleClicked.connect(lambda it: self._act("remove_app", {"name": it.data(Qt.UserRole)})); form.addRow(self.apps)
         row = QHBoxLayout(); self.app_name = QLineEdit(); self.app_name.setPlaceholderText("부를 이름"); self.app_cmd = QLineEdit(); self.app_cmd.setPlaceholderText("실행 파일 경로 또는 명령")
@@ -328,6 +360,146 @@ class Main(QWidget):
         row.addWidget(self.app_name, 2); row.addWidget(self.app_cmd, 4); row.addWidget(br); row.addWidget(ad); form.addRow(row)
         self.s_info = QLabel(""); self.s_info.setObjectName("dim"); self.s_info.setWordWrap(True); self.s_info.setTextInteractionFlags(Qt.TextSelectableByMouse); form.addRow(self.s_info)
         sc.setWidget(sw); self.tabs.addTab(sc, "설정")
+
+    def _build_office(self):
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(0, 10, 0, 0); v.setSpacing(8)
+        card = QFrame(); card.setObjectName("card"); cv = QVBoxLayout(card); cv.setContentsMargins(14, 10, 14, 10); cv.setSpacing(6)
+        top = QHBoxLayout(); self.o_title = QLabel(""); self.o_title.setObjectName("big"); self.o_sub = QLabel(""); self.o_sub.setObjectName("dim")
+        top.addWidget(self.o_title); top.addStretch(); top.addWidget(self.o_sub); cv.addLayout(top)
+        self.o_bar = QProgressBar(); self.o_bar.setTextVisible(False); self.o_bar.setRange(0, 1000); cv.addWidget(self.o_bar)
+        self.o_ceo = QLabel(""); self.o_ceo.setObjectName("dim"); cv.addWidget(self.o_ceo); v.addWidget(card)
+        self.o_staff = QListWidget(); self.o_staff.setFlow(QListWidget.LeftToRight); self.o_staff.setWrapping(True); self.o_staff.setResizeMode(QListWidget.Adjust)
+        self.o_staff.setIconSize(QPixmap(40, 40).size()); self.o_staff.setMaximumHeight(124); self.o_staff.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.o_staff.customContextMenuRequested.connect(self._staff_menu); v.addWidget(self.o_staff)
+        row = QHBoxLayout(); self.o_input = QLineEdit(); self.o_input.setPlaceholderText("업무 지시 (예: 경쟁 서비스 3곳 조사해서 비교표 만들어) — Enter")
+        self.o_input.returnPressed.connect(self._order); self.o_folder = QPushButton("작업 폴더"); self.o_folder.setToolTip("비우면 FairyOffice 폴더 안에 업무별 폴더를 만듭니다")
+        self.o_folder.clicked.connect(self._pick_folder); self.o_dir = ""
+        go = QPushButton("지시"); go.setObjectName("primary"); go.clicked.connect(self._order)
+        row.addWidget(self.o_input, 1); row.addWidget(self.o_folder); row.addWidget(go); v.addLayout(row)
+        self.o_jobs = QListWidget(); self.o_jobs.currentItemChanged.connect(lambda *_: self._show_job()); v.addWidget(self.o_jobs, 2)
+        self.o_detail = QTextBrowser(); self.o_detail.setOpenLinks(False); v.addWidget(self.o_detail, 3)
+        row = QHBoxLayout(); self.o_answer = QLineEdit(); self.o_answer.setPlaceholderText("확인 요청에 대한 답변 — Enter"); self.o_answer.returnPressed.connect(self._answer)
+        self.o_stop = QPushButton("중단"); self.o_stop.clicked.connect(lambda: self._job_do(office.cancel))
+        self.o_retry = QPushButton("다시 시도"); self.o_retry.clicked.connect(lambda: self._job_do(office.retry))
+        hire = QPushButton("직원 채용"); hire.clicked.connect(self._hire)
+        row.addWidget(self.o_answer, 1); row.addWidget(self.o_stop); row.addWidget(self.o_retry); row.addWidget(hire); v.addLayout(row)
+        self.tabs.addTab(w, "오피스")
+
+    def _render_office(self):
+        o = office.summary(); self.o_state = o
+        self.o_title.setText(f"Lv.{o['level']}  {o['title']}")
+        self.o_sub.setText(f"완수 {o['done']}건 · 누적 지식 {o['lessons']}건 · 직원 {len(o['staff'])}/{o['slots']}명")
+        self.o_bar.setValue(round(o["progress"] * 1000))
+        ceo = office.live.get("ceo", "")
+        self.o_ceo.setText(f"CEO Fairy — {ceo or '대기 중'}" + (f"   ·   다음 레벨까지 경험치 {o['next'] - o['xp']}" if o["next"] else "   ·   최고 레벨"))
+        self.o_staff.clear()
+        for x in o["staff"]:
+            doing = x["live"] or f"대기 중 · 완수 {x['done']}건"
+            it = QListWidgetItem(staff_icon(x["tint"], bool(x["live"])), f"{x['name']} · {x['role']} Lv.{x['level']}\n{doing[:30]}")
+            it.setData(Qt.UserRole, x["id"]); it.setToolTip(x["desc"]); self.o_staff.addItem(it)
+        cur = self.o_jobs.currentItem().data(Qt.UserRole) if self.o_jobs.currentItem() else None
+        self.o_jobs.blockSignals(True); self.o_jobs.clear()
+        order = list(JOB_KO)
+        for j in sorted(o["jobs"], key=lambda j: (order.index(j["status"]), j["created"]), reverse=False):
+            name, col = JOB_KO[j["status"]]
+            who = " → ".join(dict.fromkeys(st["name"] for st in j["steps"]))
+            it = QListWidgetItem(f"[{name}]  {j['title']}" + (f"   · {who}" if who else "")); it.setForeground(QColor(col)); it.setData(Qt.UserRole, j["id"])
+            self.o_jobs.addItem(it)
+            if j["id"] == cur:
+                self.o_jobs.setCurrentItem(it)
+        if not o["jobs"]:
+            self.o_jobs.addItem('아직 업무가 없습니다. 위에 지시를 적거나 "○○를 팀에 맡겨"라고 말해 보세요')
+        elif not self.o_jobs.currentItem():
+            self.o_jobs.setCurrentRow(0)
+        self.o_jobs.blockSignals(False); self._show_job()
+
+    def _cur_job(self):
+        it = self.o_jobs.currentItem(); jid = it.data(Qt.UserRole) if it else None
+        return next((j for j in self.o_state["jobs"] if j["id"] == jid), None)
+
+    def _show_job(self):
+        j = self._cur_job()
+        self.o_answer.setVisible(bool(j and j["status"] == "waiting"))
+        self.o_stop.setVisible(bool(j and j["status"] in ("queued", "running", "waiting", "review")))
+        self.o_retry.setVisible(bool(j and j["status"] in ("failed", "stopped")))
+        if not j:
+            return self.o_detail.setMarkdown("")
+        esc = lambda t: str(t).replace("<", "&lt;")
+        md = f"### {esc(j['title'])}\n"
+        if j["question"]:
+            md += f"\n**확인 필요** — {esc(j['question'])}\n"
+        if j["result"]:
+            md += f"\n**종합 보고** — {esc(j['result'])}\n"
+        if j["steps"]:
+            md += "\n" + "\n".join(f"{i + 1}. **{st['name']}** — {esc(st['title'])} {'✓' if st['status'] == 'done' else ''}" for i, st in enumerate(j["steps"])) + "\n"
+        md += "\n---\n" + "\n\n".join(f"`{r['at']}` **{r['who']}**  {esc(r['text'])}" for r in reversed(j["reports"]))
+        pos = self.o_detail.verticalScrollBar().value(); self.o_detail.setMarkdown(md); self.o_detail.verticalScrollBar().setValue(pos)
+
+    def _on_office(self, kind, d):
+        self.office_timer.start()
+        if kind in ("done", "ask") and d.get("text"):
+            self.add_msg("fairy", d["text"], "오피스", "nudge" if kind == "ask" else ""); self.mini.say(d["text"])
+            if not self.busy:
+                self.set_eye("alert" if kind == "ask" else "speaking"); self.speak(d["text"])
+
+    def _order(self):
+        t = self.o_input.text().strip()
+        if t:
+            self.o_input.clear(); office.order(t, t, self.o_dir)
+
+    def _answer(self):
+        j = self._cur_job(); t = self.o_answer.text().strip()
+        if j and t:
+            self.o_answer.clear(); office.answer(j["id"], t)
+
+    def _job_do(self, fn):
+        j = self._cur_job()
+        if j:
+            fn(j["id"]); self.office_timer.start()
+
+    def _pick_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "직원이 작업할 폴더")
+        self.o_dir = d; self.o_folder.setText("폴더: " + os.path.basename(d) if d else "작업 폴더")
+
+    def _pick_know(self):
+        d = QFileDialog.getExistingDirectory(self, "누적 지식을 저장할 폴더")
+        if d:
+            config.update_settings({"knowledge_dir": d}); self.s_know.setText(d + "   (다음 실행부터 적용)")
+
+    def _hire(self):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "직원 채용", "이름:")
+        if not ok or not name.strip():
+            return
+        role, ok = QInputDialog.getText(self, "직원 채용", "역할 (예: 마케터, 번역가, 데이터 분석가):")
+        if not ok:
+            return
+        desc, _ = QInputDialog.getText(self, "직원 채용", "맡길 분야를 한 줄로:")
+        ok, msg = office.hire(name, role or "담당자", desc)
+        self.add_msg("fairy", msg, "오피스"); self.office_timer.start()
+
+    def _staff_menu(self, pos):
+        it = self.o_staff.itemAt(pos)
+        if not it:
+            return
+        m = QMenu(self); a = m.addAction("내보내기 (해고)")
+        if m.exec(self.o_staff.mapToGlobal(pos)) == a:
+            if not office.fire(it.data(Qt.UserRole)):
+                self.add_msg("fairy", "작업 중인 직원은 내보낼 수 없습니다.", "오피스")
+
+    def _open_node(self, m: dict):
+        """뇌 화면에서 노드를 누르면 그 지식을 연다."""
+        if m["kind"] == "job":
+            return self.tabs.setCurrentIndex(3)
+        if not m["path"]:
+            return
+        try:
+            text = open(m["path"], encoding="utf-8").read()
+        except OSError:
+            return
+        if m["id"].startswith("n:"):
+            return self.open_note(m["label"])
+        self._show_md(text); self.tabs.setCurrentIndex(2)
 
     def _check(self, key, s, extra=None):
         c = QCheckBox(); c.setChecked(bool(s[key]))
@@ -359,7 +531,7 @@ class Main(QWidget):
 
     def _want_dock(self):
         tab = self.tabs.currentIndex()
-        return tab == 2 if self._wide() else (tab != 0 or self.msg_count >= 3)
+        return False if self._wide() else (tab != 0 or self.msg_count >= 3)
 
     def _retarget(self):
         target = 1.0 if self._want_dock() else 0.0
@@ -372,24 +544,32 @@ class Main(QWidget):
 
     def _layout(self):
         w, h, t, m = self.width(), self.height(), self.dock_t, 18
-        if self._wide():
-            side = min(h * .62, w * .40)
-            hero_eye = QRectF(w * .26 - side / 2, h * .52 - side / 2, side, side)
-            dock_eye = QRectF(m + 6, h - 138 - m, 138, 138)
-            hero_pan = QRectF(w * .52, m, w * .48 - m - 6, h - 2 * m)
-            dock_pan = QRectF(190, m, w - 190 - m - 6, h - 2 * m)
+        wide = self._wide()
+        if self.tabs.isTabVisible(4) == wide:                # 넓은 창에서는 왼쪽 무대가 곧 뇌 화면이라 '뇌' 탭이 필요 없다
+            if wide and self.tabs.currentIndex() == 4:
+                self.tabs.setCurrentIndex(0)
+            self.tabs.setTabVisible(4, not wide); self.mini_btn.setVisible(wide); self.head.setContentsMargins(0, 0, 0 if wide else 48, 0)
+            self.tabs.tabBar().setStyleSheet("" if wide else "QTabBar::tab { padding: 9px 10px; }")
+        if wide:
+            side = min(h * .20, w * .12)                      # 눈은 뇌의 중심(=CEO Fairy)에 자리 잡는다
+            self.eye.setGeometry(QRectF(w * .26 - side / 2, h * .5 - side / 2, side, side).toRect())
+            self.panel.setGeometry(QRectF(w * .52, m, w * .48 - m - 6, h - 2 * m).toRect())
+            self.brain.setGeometry(0, 0, round(w * .52), h); self.brain.hide_core = True; self.brain.core_px = side / 2; self.brain.show(); self.brain.lower()
+            gap = 0
         else:
             side = min(w * .62, h * .34, 300)
             hero_eye = QRectF((w - side) / 2, 44, side, side)
-            dock_eye = QRectF(w - 54 - m, 62, 54, 54)
-            hero_pan = QRectF(m, 0, w - 2 * m, h - m)     # 패널의 탭 영역이 눈 아래로 내려가도록 위 여백을 준다
-            dock_pan = QRectF(m, 0, w - 2 * m, h - m)
-        lerp = lambda a, b: QRect(*(round(getattr(a, f)() + (getattr(b, f)() - getattr(a, f)()) * t) for f in ("x", "y", "width", "height")))
-        self.eye.setGeometry(lerp(hero_eye, dock_eye))
-        self.panel.setGeometry(lerp(hero_pan, dock_pan))
-        top = m if self._wide() else m
-        gap = 0 if self._wide() else round((hero_eye.bottom() - 26) * (1 - t))
-        self.panel.layout().setContentsMargins(0, top, 0, 0)
+            dock_eye = QRectF(w - 40 - m, 8, 40, 40)             # 접히면 머리줄 오른쪽 끝으로
+            lerp = lambda a, b: QRect(*(round(getattr(a, f)() + (getattr(b, f)() - getattr(a, f)()) * t) for f in ("x", "y", "width", "height")))
+            self.eye.setGeometry(lerp(hero_eye, dock_eye))
+            self.panel.setGeometry(m, 0, w - 2 * m, h - m)
+            gap = round((hero_eye.bottom() - 26) * (1 - t))     # 패널의 탭 영역이 눈 아래로 내려가도록 위 여백을 준다
+            if self.tabs.currentIndex() == 4:
+                top = 96 + gap
+                self.brain.setGeometry(0, top, w, h - top); self.brain.hide_core = False; self.brain.show(); self.brain.raise_()
+            else:
+                self.brain.hide()
+        self.panel.layout().setContentsMargins(0, m, 0, 0)
         self.panel.layout().setSpacing(8)
         self.tabs.setContentsMargins(0, gap, 0, 0)
         self.eye.raise_()
@@ -621,13 +801,16 @@ class Main(QWidget):
         n = vault.read_note(title)
         if not n:
             return
-        body = re.sub(r"^---\n.*?\n---\n", "", n["content"], flags=re.S)
-        body = re.sub(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]", lambda m: f"[{m.group(1).strip()}](note:{QUrl.toPercentEncoding(m.group(1).strip()).data().decode()})", body)
-        if n["backlinks"]:
-            body += "\n\n---\n이 노트를 가리키는 노트: " + ", ".join(f"[{t}](note:{QUrl.toPercentEncoding(t).data().decode()})" for t in n["backlinks"])
-        self.note_view.setMarkdown(body); self._show_note_list(False)
+        self._show_md(n["content"], n["backlinks"])
         if switch:
             self.tabs.setCurrentIndex(2)
+
+    def _show_md(self, text, backlinks=()):
+        body = re.sub(r"^---\n.*?\n---\n", "", text, flags=re.S)
+        body = re.sub(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]", lambda m: f"[{m.group(1).strip()}](note:{QUrl.toPercentEncoding(m.group(1).strip()).data().decode()})", body)
+        if backlinks:
+            body += "\n\n---\n이 노트를 가리키는 노트: " + ", ".join(f"[{t}](note:{QUrl.toPercentEncoding(t).data().decode()})" for t in backlinks)
+        self.note_view.setMarkdown(body); self._show_note_list(False)
 
     def _note_link(self, url: QUrl):
         if url.scheme() == "note":
@@ -666,6 +849,8 @@ class Main(QWidget):
         if s["wake"]:
             self.listener.set_wake(True); self.idle()
         run_bg(self._nudge_job)
+        if any(j["status"] in ("queued", "running") for j in office.load()["jobs"]):
+            office.start(); office._wake.set()             # 꺼지기 전에 하던 업무를 이어서
 
     # ── 창 / 바탕화면 모드 / 종료 ──
     def _sync_float(self):
@@ -710,7 +895,7 @@ class Main(QWidget):
             e.ignore(); self.hide()                 # 눈은 화면 구석에 남는다. 완전히 끄려면 눈 또는 트레이 아이콘 우클릭 → 종료
 
     def quit(self):
-        self.quitting = True; self.stop_speaking(); self.listener.stop(); self.tray.hide()
+        self.quitting = True; office.shutdown(); self.stop_speaking(); self.listener.stop(); self.tray.hide()
         QApplication.instance().quit()
 
 

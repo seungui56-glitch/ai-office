@@ -26,6 +26,18 @@ def route(text: str) -> list[dict] | None:
     if sc:
         return [dict(x, learned=True) for x in sc["commands"]]
 
+    # 오피스: "팀에 맡겨", "직원한테 시켜", "업무 지시: …"
+    m = re.search(r"^(?:업무\s*지시|오피스\s*지시|팀\s*지시)\s*[:：]?\s*(.+)$", t, re.S) or \
+        re.search(r"^(.+?)\s*(?:을|를|은|는|좀)?\s*(?:팀|직원(?:들)?|오피스|회사)\s*(?:에|에게|한테)\s*(?:맡겨|시켜|지시해|넘겨)" + _POLITE, t, re.S)
+    if m and len(m.group(1).strip()) >= 2:
+        body = m.group(1).strip()
+        return [_cmd("office_order", title=body.split("\n")[0][:80], detail=body)]
+    m = re.search(r"^(?:답변|오피스\s*답변)\s*[:：]\s*(.+)$", t, re.S)
+    if m:
+        return [_cmd("office_answer", text=m.group(1).strip())]
+    if re.search(r"(오피스|회사|직원|팀).{0,6}(상태|현황|어때|뭐해|진행)", c):
+        return [_cmd("office_status")]
+
     if RESEARCH.search(t) and not re.search(r"(노트|메모)\s*(에서|검색|찾)", t):
         return None
 

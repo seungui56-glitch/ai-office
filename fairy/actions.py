@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from . import config, store, timeparse, vault
+from . import config, store, timeparse, vault, pulse
 
 
 def _t() -> str:
@@ -175,6 +175,38 @@ def next_action(a):
     return {"ok": True, "say": f"지금 할 일은 하나입니다. {pre}'{t['title']}'. 딱 5분만 먼저 시작해 보시죠.{tail}", "data": t}
 
 
+def office_order(a):
+    """큰 일은 오피스 직원들에게 맡긴다. CEO Fairy가 배분·검토하고 끝나면 보고한다."""
+    from . import office
+    if not a.get("title"):
+        return {"ok": False, "say": "맡길 업무의 내용이 필요합니다."}
+    j = office.order(a["title"], a.get("detail", ""), a.get("folder", ""))
+    return {"ok": True, "say": f"'{j['title']}' 업무를 오피스에 접수했습니다. 직원에게 배분하고, 끝나면 보고드리겠습니다.", "data": {"id": j["id"]}}
+
+
+def office_answer(a):
+    from . import office
+    wait = [j for j in office.load()["jobs"] if j["status"] == "waiting"]
+    if not wait:
+        return {"ok": False, "say": "답변을 기다리는 업무가 없습니다."}
+    if not a.get("text"):
+        return {"ok": False, "say": "답변 내용이 필요합니다."}
+    office.answer(wait[0]["id"], a["text"])
+    return {"ok": True, "say": f"'{wait[0]['title']}' 업무에 답변을 전달했습니다. 이어서 진행합니다."}
+
+
+def office_status(a):
+    from . import office
+    o = office.summary()
+    run = [j for j in o["jobs"] if j["status"] in ("queued", "running", "review")]
+    wait = [j for j in o["jobs"] if j["status"] == "waiting"]
+    say = f"회사는 레벨 {o['level']}, {o['title']}입니다. 직원 {len(o['staff'])}명, 완수한 업무 {o['done']}건, 누적 지식 {o['lessons']}건."
+    say += f" 진행 중인 업무는 {len(run)}건" + (": " + ", ".join(j["title"] for j in run[:3]) if run else "") + "입니다."
+    if wait:
+        say += f" 확인이 필요한 업무가 {len(wait)}건 있습니다. {wait[0]['question'][:120]}"
+    return {"ok": True, "say": say}
+
+
 def register_app(a):  # UI(사용자 본인) 전용 — Claude 도구에는 노출하지 않는다
     if not a.get("name") or not a.get("cmd"):
         return {"ok": False, "say": "이름과 실행 경로가 필요합니다."}
@@ -190,9 +222,9 @@ def remove_app(a):
 ACTIONS = {f.__name__: f for f in (
     add_event, list_events, delete_event, add_task, list_tasks, complete_task, save_note, memo, read_note,
     search_notes, launch_app, open_url, work_start, work_stop, work_report, remember, learn_shortcut,
-    next_action, register_app, remove_app)}
+    next_action, office_order, office_answer, office_status, register_app, remove_app)}
 USER_ONLY = {"register_app", "remove_app"}
-SHORTCUT_SAFE = set(ACTIONS) - USER_ONLY - {"learn_shortcut", "delete_event"}
+SHORTCUT_SAFE = set(ACTIONS) - USER_ONLY - {"learn_shortcut", "delete_event", "office_order", "office_answer"}
 
 
 def execute(action: str, args: dict | None = None, from_ai: bool = False) -> dict:
@@ -204,4 +236,8 @@ def execute(action: str, args: dict | None = None, from_ai: bool = False) -> dic
     except Exception as e:  # 실행 실패는 대화로 돌려준다
         r = {"ok": False, "say": f"명령 실행 중 오류가 발생했습니다: {e}"}
     r["action"] = action
+    a = args or {}
+    touched = [str(a[k]) for k in ("title", "query", "name") if a.get(k)] + ([str(r["show_note"])] if r.get("show_note") else [])
+    touched += [x["title"] for x in (r.get("show_search") or []) if isinstance(x, dict) and x.get("title")][:6]
+    pulse.emit("action", action=action, ok=r["ok"], titles=touched, from_ai=from_ai)
     return r
