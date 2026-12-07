@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#06153f">
+<title>Fairy</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="hero" data-tab="chat">
+<div class="bg" aria-hidden="true"></div>
+
+<div id="eye" role="button" tabindex="0" aria-label="Fairy — 눌러서 말하기">
+  <svg viewBox="-100 -100 200 200" aria-hidden="true">
+    <defs>
+      <radialGradient id="g-glow"><stop offset="60%" stop-color="#3f8bff" stop-opacity=".55"/><stop offset="100%" stop-color="#3f8bff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="g-disc"><stop offset="0%" stop-color="#2f55e6"/><stop offset="100%" stop-color="#2440cf"/></radialGradient>
+      <pattern id="scan" width="4" height="1.6" patternUnits="userSpaceOnUse"><rect width="4" height=".55" fill="#001a66" opacity=".16"/></pattern>
+      <clipPath id="clip"><circle r="89"/></clipPath>
+    </defs>
+    <circle id="e-glow" r="99" fill="url(#g-glow)"/>
+    <g id="e-all">
+      <circle r="88" fill="url(#g-disc)"/>
+      <circle id="e-rim" r="88" fill="none" stroke="#dfe9ff" stroke-width="1.4"/>
+      <circle id="e-dash" r="81" fill="none" stroke="#cfe0ff" stroke-width="1.6" stroke-dasharray="3 9" opacity="0"/>
+      <path id="e-body" fill="#1a2fa6"/>
+      <g id="e-lens">
+        <circle id="e-white" r="54" fill="#ecf1ff"/>
+        <circle id="e-pale" r="35" fill="#9fb1ea"/>
+        <circle id="e-iris" r="27" fill="#2d74e4"/>
+        <circle id="e-pupil" r="18" fill="#2a4fc0"/>
+        <circle id="e-dot" r="11.5" fill="#f3f6ff"/>
+      </g>
+      <circle r="89" fill="url(#scan)" clip-path="url(#clip)"/>
+    </g>
+  </svg>
+</div>
+
+<header>
+  <div class="brand">FAIRY<span id="status">대기 중</span></div>
+  <div class="clock" id="clock"></div>
+</header>
+
+<main id="panel">
+  <nav role="tablist">
+    <button data-tab="chat" class="on">대화</button>
+    <button data-tab="today">오늘</button>
+    <button data-tab="notes">노트</button>
+    <button data-tab="settings">설정</button>
+  </nav>
+
+  <section id="tab-chat">
+    <div id="log" aria-live="polite"></div>
+    <div class="chips" id="chips">
+      <button>뭐 해야 하지</button><button>일 시작</button><button>오늘 일정 뭐야</button><button>할 일 뭐 있어</button>
+    </div>
+  </section>
+
+  <section id="tab-today" hidden>
+    <div class="card work">
+      <div><div class="label">오늘 근무</div><div class="big" id="work-time">0분</div><div class="sub" id="work-sub"></div></div>
+      <button id="work-btn" class="primary">업무 시작</button>
+    </div>
+    <div class="card"><div class="label">다가오는 일정</div><ul id="events" class="list"></ul></div>
+    <div class="card"><div class="label">할 일</div><ul id="tasks" class="list"></ul>
+      <form id="task-form" class="row"><input id="task-input" placeholder="할 일 추가 (예: 내일까지 보고서)" autocomplete="off"><button>추가</button></form></div>
+    <div class="card"><div class="label">Claude 사용량 (오늘)</div><div class="meter"><i id="usage-bar"></i></div><div class="sub" id="usage-text"></div></div>
+  </section>
+
+  <section id="tab-notes" hidden>
+    <div class="row"><input id="note-q" placeholder="노트 검색" autocomplete="off"><button id="note-back" hidden>목록</button></div>
+    <ul id="note-list" class="list"></ul>
+    <article id="note-view" hidden></article>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <div class="card"><div class="label">음성</div>
+      <label class="opt"><span>항상 듣기 — "페어리"라고 부르면 반응</span><input type="checkbox" id="s-wake"></label>
+      <label class="opt"><span>음성으로 대답</span><input type="checkbox" id="s-tts" checked></label>
+      <label class="opt"><span>목소리</span><select id="s-voice"></select></label>
+      <label class="opt"><span>속도</span><input type="range" id="s-rate" min="0.7" max="1.5" step="0.05" value="1.08"></label>
+      <label class="opt"><span>음높이</span><input type="range" id="s-pitch" min="0.6" max="1.8" step="0.05" value="1.15"></label>
+      <button id="s-test">목소리 테스트</button>
+    </div>
+    <div class="card"><div class="label">가이드</div>
+      <label class="opt"><span>먼저 말 걸기 (일정·업무 재촉·휴식)</span><input type="checkbox" id="s-nudges"></label>
+      <label class="opt"><span>업무 시작 시각</span><input type="time" id="s-work_start"></label>
+      <label class="opt"><span>하루 자동 회고 (Claude 1회)</span><input type="checkbox" id="s-auto_reflect"></label>
+      <label class="opt"><span>호칭</span><input id="s-user_title" maxlength="12"></label>
+      <label class="opt"><span>하루 토큰 한도 (0=무제한)</span><input type="number" id="s-daily_token_budget" min="0" step="50000"></label>
+      <button id="s-reflect">지금 회고하기</button>
+    </div>
+    <div class="card"><div class="label">프로그램 등록 — 여기 등록한 것만 실행됩니다</div>
+      <ul id="apps" class="list"></ul>
+      <form id="app-form" class="col">
+        <input id="app-name" placeholder="부를 이름 (예: 라벨스캐너)" required>
+        <input id="app-cmd" placeholder="실행 경로 또는 명령 (예: C:\tools\scan.exe)" required>
+        <button>등록</button>
+      </form>
+      <div class="sub" id="builtin"></div>
+    </div>
+    <div class="card"><div class="label">학습한 단축 명령</div><ul id="shortcuts" class="list"></ul>
+      <div class="sub" id="vault-path"></div></div>
+  </section>
+
+  <form id="bar">
+    <button type="button" id="mic" aria-label="말하기"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2Z"/></svg></button>
+    <input id="text" placeholder="Fairy에게 말하기…" autocomplete="off" enterkeyhint="send">
+    <button id="send" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M3 20.5 21 12 3 3.5v6.6L15 12 3 13.9v6.6Z"/></svg></button>
+  </form>
+</main>
+
+<script src="eye.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

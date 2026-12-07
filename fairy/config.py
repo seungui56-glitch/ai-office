@@ -1,0 +1,79 @@
+"""경로·설정. 모든 데이터는 Obsidian으로 바로 열 수 있는 마크다운 볼트 안에 저장된다."""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB_DIR = ROOT / "web"
+VAULT = Path(os.environ.get("FAIRY_VAULT", Path.home() / "FairyVault")).expanduser()
+STATE = VAULT / ".fairy"  # 점(.) 폴더라 Obsidian에는 보이지 않는다
+
+LOCK = threading.RLock()
+
+DEFAULT_SETTINGS = {
+    "user_title": "마스터",
+    "model": os.environ.get("FAIRY_MODEL", "claude-opus-5-5"),
+    "effort": os.environ.get("FAIRY_EFFORT", "medium"),
+    "daily_token_budget": 300_000,  # 하루 Claude 토큰 상한 (입력+출력). 0이면 무제한
+    "work_start": "10:00",          # 이 시각까지 업무를 시작 안 하면 재촉
+    "work_days": [0, 1, 2, 3, 4],   # 월=0
+    "break_after_min": 90,
+    "remind_before_min": 10,
+    "auto_reflect": True,           # 하루 1회 자동 회고 (Claude 1회 호출)
+    "reflect_time": "23:00",
+    "nudges": True,
+}
+
+
+def ensure_dirs() -> None:
+    for d in (VAULT, STATE, VAULT / "Notes", VAULT / "Daily", VAULT / "Fairy" / "Log",
+              VAULT / "Fairy" / "Reflections"):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def load_json(name: str, default):
+    p = STATE / name
+    with LOCK:
+        if not p.exists():
+            return default
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return default
+
+
+def save_json(name: str, data) -> None:
+    ensure_dirs()
+    p = STATE / name
+    with LOCK:
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(p)
+
+
+def settings() -> dict:
+    s = dict(DEFAULT_SETTINGS)
+    s.update(load_json("settings.json", {}))
+    return s
+
+
+def update_settings(patch: dict) -> dict:
+    cur = load_json("settings.json", {})
+    for k, v in patch.items():
+        if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
+            cur[k] = v
+    save_json("settings.json", cur)
+    return settings()
+
+
+def access_key() -> str:
+    """다른 기기(휴대폰)에서 접속할 때 필요한 키. 최초 실행 시 생성."""
+    sec = load_json("secret.json", {})
+    if not sec.get("key"):
+        sec["key"] = secrets.token_urlsafe(9)
+        save_json("secret.json", sec)
+    return sec["key"]

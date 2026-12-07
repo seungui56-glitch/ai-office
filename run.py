@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Fairy 실행기.
+
+  python run.py            이 PC에서만 사용 (http://127.0.0.1:8765)
+  python run.py --lan      같은 와이파이의 휴대폰에서도 접속 (HTTPS + 접속 키)
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import socket
+import threading
+import webbrowser
+from datetime import datetime, timedelta, timezone
+
+import uvicorn
+
+from fairy import config
+
+
+def lan_ip() -> str:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def make_cert(ip: str):
+    """휴대폰 브라우저는 HTTPS에서만 마이크를 허용하므로 자체 서명 인증서를 만든다."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    cert_p, key_p = config.STATE / "cert.pem", config.STATE / "key.pem"
+    mark = config.STATE / "cert.ip"
+    if cert_p.exists() and key_p.exists() and mark.exists() and mark.read_text() == ip:
+        return cert_p, key_p
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Fairy")])
+    now = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=825))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost"),
+                                                        x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+                                                        x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+            .sign(key, hashes.SHA256()))
+    cert_p.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_p.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                        serialization.NoEncryption()))
+    mark.write_text(ip)
+    return cert_p, key_p
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Fairy — 개인 AI 비서")
+    ap.add_argument("--lan", action="store_true", help="휴대폰 등 같은 네트워크 기기에서 접속 허용")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+
+    config.ensure_dirs()
+    kw = dict(host="127.0.0.1", port=a.port, log_level="warning")
+    local = f"http://127.0.0.1:{a.port}"
+    print("\n  ◉ Fairy 가동")
+    print(f"  볼트(Obsidian으로 열 수 있음): {config.VAULT}")
+    if a.lan:
+        ip = lan_ip()
+        cert, key = make_cert(ip)
+        kw.update(host="0.0.0.0", ssl_certfile=str(cert), ssl_keyfile=str(key))
+        local = f"https://127.0.0.1:{a.port}"
+        print(f"  이 PC:   {local}")
+        print(f"  휴대폰:  https://{ip}:{a.port}/?key={config.access_key()}")
+        print("  (처음 접속 시 '안전하지 않음' 경고가 뜨면 '고급 → 계속'을 누르세요. 자체 서명 인증서입니다.)")
+    else:
+        print(f"  주소:    {local}")
+    print("  종료: Ctrl+C\n")
+    if not a.no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(local)).start()
+    uvicorn.run("fairy.server:app", **kw)
+
+
+if __name__ == "__main__":
+    main()
