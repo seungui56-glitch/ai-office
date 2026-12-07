@@ -1,5 +1,5 @@
 {
- "version": "2.6.1",
+ "version": "2.6.2",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "cafd3026eabb75dfcf94184b37c8ae3d4615b280022ae9364771a0e5653eb479",
+   "h": "e774a28b8c3a0485a7fb5461693caa50ee3a8037b89c309140301ca6c5851f6e",
    "n": 22
   },
   {
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "29df38333255d38511abcbae450a5d6dfc4951cedfbb4884549198cd71b03583",
-   "n": 93374
+   "h": "834dc6cbd8bb2bc2dd48acdf472d3c20bdc6fd3d82d3eb698d4d34b79a4e1873",
+   "n": 93517
   },
   {
    "p": "fairy/eyewidget.py",
@@ -118,8 +118,8 @@
   },
   {
    "p": "fairy/remote.py",
-   "h": "9f8c162ca189e49185a2f6ee7499057837a9d7e4478cb163729b9d85a12d169f",
-   "n": 4082
+   "h": "d3a0d4c8a1567c1d5fb2c5f29f784568a8d05c6072c60d41edced6420d6066f1",
+   "n": 3761
   },
   {
    "p": "fairy/router.py",

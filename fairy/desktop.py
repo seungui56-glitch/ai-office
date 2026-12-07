@@ -1465,6 +1465,8 @@ def main(argv=None, start_hidden=False, restarted=False):
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer(); server.listen(APP_ID)
 
+    if remote.fix_self_loop():
+        print("[역할] 이 PC가 자기 자신을 본체로 가리키고 있어 본체로 되돌렸습니다")
     if remote.is_satellite():                                # 보조 PC: 화면의 모든 기능을 본체 데이터·실행으로
         mirror.install()
     win = Main()
