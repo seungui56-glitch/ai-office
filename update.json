@@ -1,5 +1,5 @@
 {
- "version": "2.3.1",
+ "version": "2.4.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "dc8404a9fb9696c57384efd3638f165eb4a4d4aeaa47568ed4ec1efb2b1c9c7b",
-   "n": 14453
+   "h": "964600ccc63324256e592316956645d73cc6cad0fee4d348200d5c86685f0f0c",
+   "n": 15427
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "9de67178c9847e385564ceb17ad46292b05d1d6b794f97a12fbd9961d3ed27e1",
+   "h": "c8b685bddf8af34aecfc295155850b4ad8a392893845f61269a9c8b7f13e68a3",
    "n": 22
   },
   {
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "8eed689c8758f6bdb319a1b8dc0e7dda6893888c380972be6bba309c01236f94",
-   "n": 81017
+   "h": "870a3f73a0e28210c96d5912a45bf1b58e1a274d3e2ac19a1cc2b15b4ec06baf",
+   "n": 81130
   },
   {
    "p": "fairy/eyewidget.py",
@@ -183,8 +183,13 @@
   },
   {
    "p": "scripts/make_update.py",
-   "h": "5756b8f842e71a1e822ed91a61fb9812b5690ec26404d1a6effa93fc0a303c90",
-   "n": 838
+   "h": "eae5465440fdeaadaf9073a3931a5870437fe745571d85a961cf1d569b202578",
+   "n": 1172
+  },
+  {
+   "p": "scripts/requirements-voice.txt",
+   "h": "3b6d98fffddeebbdbd9bc34530777a092d616618d2d7f4ad6a5f07c77ec084d6",
+   "n": 131
   },
   {
    "p": "scripts/setup_role.py",
@@ -208,13 +213,18 @@
   },
   {
    "p": "web/app.js",
-   "h": "fe0f99905a5e48a660b94304eb11602e5be508494f41ca3443c8cdbd4156c699",
-   "n": 25475
+   "h": "ce586a4a3f91a6bceac0bae8d1c124639169a7d142279524cc48a0e5e271a443",
+   "n": 27334
   },
   {
    "p": "web/eye.js",
    "h": "08766326dd4167059b3ef6c01ff806d1f8f0959e440ba8c39c64dc5b9efaddb4",
    "n": 5991
+  },
+  {
+   "p": "web/fairy.apk",
+   "h": "ff274f23edd4f603c0545b1ba2deafb0c05392e57a66e847db87d3ad5ec9eb7b",
+   "n": 41464
   },
   {
    "p": "web/icon.svg",
@@ -223,8 +233,8 @@
   },
   {
    "p": "web/index.html",
-   "h": "0b52b193e3a65f50216aea11e89fa05896bc4aa455db9f612e871c809357382c",
-   "n": 9014
+   "h": "08c989bcfe84ce78c1d66936d2a45d98c87eff7d68ae0c66da24718792d163bb",
+   "n": 9565
   },
   {
    "p": "web/manifest.json",
@@ -233,8 +243,8 @@
   },
   {
    "p": "web/style.css",
-   "h": "285ef87ecae1c91c49d75c0a8eac60c7693fe6616291de6475d92dd03079b0b1",
-   "n": 9845
+   "h": "594a74f547333ee01e96ccee450cb42f46817ee22262f12d41ec00bc0bba54b1",
+   "n": 10025
   }
  ]
 }

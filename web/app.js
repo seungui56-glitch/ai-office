@@ -2,6 +2,9 @@
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const LS = (k, v) => v === undefined ? localStorage.getItem('fairy.' + k) : localStorage.setItem('fairy.' + k, v);
+// 브라우저 음성 출력이 없는 화면(휴대폰 앱의 웹뷰 등)에서도 아래 코드가 멈추지 않게 빈 대역을 둔다
+const HAS_TTS = 'speechSynthesis' in window;
+if (!HAS_TTS) window.speechSynthesis = { speaking: false, cancel() {}, speak() {}, getVoices() { return []; }, addEventListener() {} };
 
 // ── 접속 키 (휴대폰 접속용: 주소의 ?key= 를 한 번 저장) ──
 const urlKey = new URLSearchParams(location.search).get('key');
@@ -85,17 +88,27 @@ function loadVoices() {
   voices.forEach((v) => sel.append(new Option(v.name.replace(/Microsoft |Online \(Natural\) - /g, ''), v.name)));
   if (LS('voice')) sel.value = LS('voice');
 }
-if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.addEventListener('voiceschanged', loadVoices); }
+if (HAS_TTS) { loadVoices(); speechSynthesis.addEventListener('voiceschanged', loadVoices); }
+// Fairy 휴대폰 앱 안에서 열렸으면 말하기·듣기는 휴대폰의 음성 기능을 쓴다 (앱 화면은 웹 음성 기능이 없다)
+const APP = window.FairyApp || null;
+const clean = (t) => t.replace(/https?:\/\/\S+/g, '링크').replace(/[*_#`\[\]]/g, '');
 function speak(text) {
+  if (APP) return new Promise((done) => {
+    if (!$('#s-tts').checked || !text) return done();
+    const end = () => { window.fairySpoke = null; clearTimeout(guard); if (Eye.mode === 'speaking') Eye.set('idle'); done(); };
+    const guard = setTimeout(end, 6000 + text.length * 300);
+    window.fairySpoke = end; if (queued === text) queued = ''; Eye.set('speaking'); status('말하는 중');
+    APP.speak(clean(text), +$('#s-rate').value, +$('#s-pitch').value);
+  });
   return new Promise((done) => {
-    if (!('speechSynthesis' in window) || !$('#s-tts').checked || !text) return done();
+    if (!(HAS_TTS) || !$('#s-tts').checked || !text) return done();
     const u = new SpeechSynthesisUtterance(text.replace(/https?:\/\/\S+/g, '링크').replace(/[*_#`\[\]]/g, ''));
     u.lang = 'ko-KR'; u.rate = +$('#s-rate').value; u.pitch = +$('#s-pitch').value;
     const v = voices.find((x) => x.name === $('#s-voice').value) || voices[0]; if (v) u.voice = v;
     let finished = false;
     const end = () => { if (finished) return; finished = true; clearTimeout(guard); if (Eye.mode === 'speaking') Eye.set('idle'); resumeWake(); done(); };
     const guard = setTimeout(end, 4000 + text.length * 260);   // 일부 브라우저는 onend가 오지 않는다
-    u.onstart = () => { spokeOnce = true; Eye.set('speaking'); status('말하는 중'); };
+    u.onstart = () => { spokeOnce = true; if (queued === text) queued = ''; Eye.set('speaking'); status('말하는 중'); };
     u.onend = end; u.onerror = () => { if (!spokeOnce) queued = text; end(); };
     pauseWake(); speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
@@ -106,7 +119,16 @@ addEventListener('pointerdown', () => { if (queued) { const t = queued; queued =
 // ── 음성 인식 ──
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, listening = false, wake = false, wakePaused = false, finalText = '';
+window.fairyHeard = (t) => {
+  listening = false; $('#mic').classList.remove('on');
+  if (t && t.trim()) send(t.trim()); else idle();
+};
 function startListening(oneShot = true) {
+  if (APP) {                                     // 앱: 한 번 듣기만 (항상 듣기는 앱에서 지원하지 않는다)
+    if (!oneShot || listening) return;
+    APP.stop(); listening = true; $('#mic').classList.add('on'); Eye.set('listening'); status('듣는 중');
+    APP.listen(); return;
+  }
   if (!SR) { addMsg('fairy', '이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge를 사용해 주세요.', '안내'); return; }
   if (listening) return;
   rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = !oneShot; finalText = '';
@@ -147,6 +169,7 @@ function heard(t) {
 function pauseWake() { wakePaused = true; stopListening(); }
 function resumeWake() { wakePaused = false; if (wake && !listening && !busy) setTimeout(() => { if (!listening && !busy) startListening(false); }, 400); }
 function toggleMic() {
+  if (APP) { if (!listening) startListening(true); return; }
   if (speechSynthesis.speaking) { speechSynthesis.cancel(); }
   if (listening && rec && !rec.continuous) { try { rec.stop(); } catch {} return; }
   stopListening(); setTimeout(() => startListening(true), 120);
@@ -324,3 +347,7 @@ setInterval(() => { const d = new Date(); $('#clock').textContent = d.toLocaleDa
     idle();
   } catch (e) { addMsg('fairy', e.message, '오류'); Eye.set('sleep'); status('연결 안 됨'); }
 })();
+
+// ── 안드로이드: 앱 받기 / 앱 안에서는 연결 바꾸기 ──
+if (APP) { $('#s-inapp').hidden = false; $('#s-wake-row').hidden = true; $('#s-relink').addEventListener('click', () => APP.setup()); }
+else if (/Android/i.test(navigator.userAgent)) $('#s-android').hidden = false;

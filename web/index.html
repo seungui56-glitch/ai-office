@@ -101,8 +101,13 @@
   </section>
 
   <section id="tab-settings" hidden>
+    <div class="card" id="s-android" hidden><div class="label">안드로이드 앱</div>
+      <div class="sub">앱으로 설치하면 홈 화면에서 바로 열리고, 휴대폰의 음성 인식·목소리를 씁니다. 실행은 그대로 본체(노트북)에서 합니다.</div>
+      <a class="btn" id="s-apk" href="/fairy.apk" download="Fairy.apk">Fairy 앱 받기 (APK)</a></div>
+    <div class="card" id="s-inapp" hidden><div class="label">앱 연결</div>
+      <button id="s-relink">연결할 본체 바꾸기</button></div>
     <div class="card"><div class="label">음성</div>
-      <label class="opt"><span>항상 듣기 — "페어리"라고 부르면 반응</span><input type="checkbox" id="s-wake"></label>
+      <label class="opt" id="s-wake-row"><span>항상 듣기 — "페어리"라고 부르면 반응</span><input type="checkbox" id="s-wake"></label>
       <label class="opt"><span>음성으로 대답</span><input type="checkbox" id="s-tts" checked></label>
       <label class="opt"><span>목소리</span><select id="s-voice"></select></label>
       <label class="opt"><span>속도</span><input type="range" id="s-rate" min="0.7" max="1.5" step="0.05" value="1.08"></label>

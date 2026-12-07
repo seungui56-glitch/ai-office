@@ -1017,7 +1017,7 @@ class Main(QWidget):
                                (f"@{tg['bot']} 연결됨 · " + ("이 채팅과 연결되어 있습니다" if s["telegram_chat"] else f"봇에게 이렇게 보내 등록하십시오:  /start {config.access_key()}")) if s["telegram_token"]
                                else "텔레그램에서 @BotFather에게 /newbot 으로 봇을 만들고 받은 토큰을 붙여 넣으십시오")
         self.s_link_info.setText("보조 기기 모드 — 본체: " + (s["main_url"] or "미지정") if s["role"] == "satellite" else
-                                 (f"같은 와이파이의 다른 PC·휴대폰에서 열 주소 (접속 키 포함):\n{hub.lan_url()}\n다른 PC에 Fairy를 설치했다면 역할을 '보조 기기'로 하고 본체 주소에 {hub.lan_url(False)} , 접속 키에 {config.access_key()} 를 넣으십시오."
+                                 (f"같은 와이파이의 다른 PC·휴대폰에서 열 주소 (접속 키 포함):\n{hub.lan_url()}\n다른 PC에 Fairy를 설치했다면 역할을 '보조 기기'로 하고 본체 주소에 {hub.lan_url(False)} , 접속 키에 {config.access_key()} 를 넣으십시오.\n안드로이드 앱: 휴대폰 브라우저에서 {hub.lan_url(False)}/fairy.apk 를 열어 설치하십시오."
                                   if hub.web["port"] else "꺼짐 — 켜면 다른 PC·휴대폰이 이 노트북에 명령할 수 있습니다"))
         t = tunnel.st
         self.s_remote_info.setText({"off": "꺼짐 — 켜면 같은 와이파이가 아니어도 휴대폰에서 접속할 수 있습니다", "starting": "연결 중… " + t["error"], "error": "오류: " + t["error"],
