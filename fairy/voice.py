@@ -22,6 +22,61 @@ BLOCK = 480  # 30ms
 WAKE = re.compile(r"(페어리|패어리|페어 리|페오리|베어리|fairy)", re.I)
 
 
+def speech_threshold(noise: float, sens: int) -> float:
+    """이 소리를 '말'로 볼 기준. 감도 5가 예전 기본값(0.012, 소음×3.2)이고, 높일수록 작은 목소리도 잡는다."""
+    k = 1.25 ** (5 - max(1, min(10, int(sens))))
+    return max(0.012 * k, noise * (1.6 + 1.6 * k))
+
+
+def input_devices() -> list[str]:
+    """고를 수 있는 마이크 이름들 (기본 마이크와 같은 방식(호스트 API)의 장치만 — Windows는 같은 마이크가 여러 번 나온다)."""
+    import sounddevice as sd
+    try:
+        default = sd.query_devices(kind="input")
+        api = default["hostapi"]
+    except Exception:
+        api = None
+    out = []
+    for d in sd.query_devices():
+        if d["max_input_channels"] > 0 and (api is None or d["hostapi"] == api) and d["name"] not in out:
+            out.append(d["name"])
+    return out
+
+
+def _device_index(name: str):
+    if not name:
+        return None
+    import sounddevice as sd
+    try:
+        api = sd.query_devices(kind="input")["hostapi"]
+    except Exception:
+        api = None
+    best = None
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] > 0 and d["name"] == name:
+            if d["hostapi"] == api:
+                return i
+            best = i if best is None else best
+    return best                                  # 못 찾으면 None = 기본 마이크
+
+
+def open_mic(name: str, put):
+    """마이크를 16kHz 모노 30ms 블록으로 연다. 16kHz를 못 받는 마이크는 원래 속도로 열고 맞춰 바꾼다."""
+    import sounddevice as sd
+    dev = _device_index(name)
+    try:
+        st = sd.InputStream(device=dev, samplerate=RATE, channels=1, dtype="float32", blocksize=BLOCK,
+                            callback=lambda d, f, t, s: put(d[:, 0].copy()))
+    except Exception:
+        sr = int(sd.query_devices(dev if dev is not None else sd.default.device[0])["default_samplerate"])
+        n = max(1, round(BLOCK * sr / RATE))
+        xs, xo = np.linspace(0, 1, BLOCK), np.linspace(0, 1, n)
+        st = sd.InputStream(device=dev, samplerate=sr, channels=1, dtype="float32", blocksize=n,
+                            callback=lambda d, f, t, s: put(np.interp(xs, xo, d[:, 0]).astype(np.float32)))
+    st.start()
+    return st
+
+
 class Listener:
     """마이크를 계속 읽으며 '말 한 덩어리'를 잘라 텍스트로 바꾼다."""
 
@@ -59,14 +114,11 @@ class Listener:
     def start(self):
         if self.running:
             return
-        import sounddevice as sd
         try:
-            self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=BLOCK,
-                                         callback=lambda d, f, t, st: self.q.put(d[:, 0].copy()))
-            self.stream.start()
+            self.stream = open_mic(config.settings()["mic_device"], self.q.put)
         except Exception as e:
             if self.on_error:
-                self.on_error(f"마이크를 열 수 없습니다: {e}")
+                self.on_error(f"마이크를 열 수 없습니다: {e}  (설정 → 마이크 설정에서 다른 마이크를 골라 보십시오)")
             return
         self.running = True
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -106,7 +158,7 @@ class Listener:
             rms = float(np.sqrt(np.mean(block * block)))
             if self.on_level and (self.oneshot or buf):
                 self.on_level(min(1.0, rms * 12))
-            thresh = max(0.012, noise * 3.2)
+            thresh = speech_threshold(noise, config.settings()["mic_sens"])
             speech = rms > thresh
             if not buf:
                 if not speech:
@@ -126,7 +178,7 @@ class Listener:
                 continue
             buf.append(block)
             silence = 0 if speech else silence + 1
-            if silence >= 30 or time.time() - started_at > 25:   # 0.9초 침묵 = 말 끝
+            if silence >= config.settings()["mic_pause"] * 100 // 30 or time.time() - started_at > 25:   # 정해 둔 침묵 = 말 끝
                 audio = np.concatenate(buf)
                 buf, voiced, silence, started_at = [], 0, 0, 0
                 if len(audio) > RATE * 0.4:

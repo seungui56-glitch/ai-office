@@ -29,9 +29,9 @@ button, input, select { font: inherit; color: inherit; }
 
 header { position: fixed; z-index: 20; inset: 0 0 auto 0; height: var(--head); display: flex; align-items: center;
   justify-content: space-between; padding: 0 16px; padding-top: env(safe-area-inset-top); }
-.brand { font-weight: 700; letter-spacing: .32em; font-size: 13px; transition: padding .7s var(--ease); white-space: nowrap; }
+.brand { font-weight: 700; letter-spacing: .32em; font-size: 13px; transition: padding .7s var(--ease); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .brand span { margin-left: 12px; font-weight: 400; letter-spacing: .04em; color: var(--dim); font-size: 12px; }
-.clock { font: 12px/1 ui-monospace, "SF Mono", Consolas, monospace; color: var(--dim); letter-spacing: .06em; }
+.clock { font: 12px/1 ui-monospace, "SF Mono", Consolas, monospace; color: var(--dim); letter-spacing: .06em; white-space: nowrap; flex: none; margin-left: 8px; }
 
 /* ── 패널 ── */
 #panel { position: fixed; z-index: 10; left: var(--pl); right: 0; top: var(--pt); bottom: 0; display: flex; flex-direction: column;
@@ -134,3 +134,16 @@ a.btn { display: block; text-align: center; margin-top: 10px; padding: 10px; bor
 #live ul { list-style: none; margin: 0; padding: 0; color: #c8d6ff; }
 #live li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
 #live li:last-child { color: #fff; }
+
+/* ── 눈 주변 브레인맵 (본체의 뇌) ── */
+#brain { position: fixed; z-index: 5; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: .95; transition: opacity .5s;
+  -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); }
+body.dock #brain { opacity: 0; }
+/* ── 말하는 중: 자동으로 보내기까지 남은 시간 ── */
+#text.dict { border-color: #7dffd9; box-shadow: 0 0 0 2px rgba(125,255,217,.25); }
+/* ── 앱 새 버전 알림 ── */
+#appupd { position: fixed; z-index: 40; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center;
+  padding: 10px 12px; border-radius: 14px; background: rgba(8,26,92,.95); border: 1px solid #7dffd9; font-size: 14px; }
+#appupd span { flex: 1; }
+#appupd button { border: 0; border-radius: 10px; padding: 6px 12px; background: #7dffd9; color: #04203a; font-weight: 600; }
+#appupd #appupd-x { background: transparent; color: #c8d6ff; padding: 6px; }

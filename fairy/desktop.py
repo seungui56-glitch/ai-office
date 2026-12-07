@@ -10,11 +10,12 @@ import time
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation, Signal
-from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QPainter, QPalette, QPixmap, QRadialGradient)
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QRadialGradient,
+                           QShortcut)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import __version__, mirror, actions, applogin, brain, config, core, hub, nudge, office, pilot, remote, skills, store, telegram, timeparse, tunnel, updater, vault, voice
@@ -75,6 +76,7 @@ class Bridge(QObject):
     update_ready = Signal(str)                 # 새 버전을 받아 적용 준비가 됐다
     remote_cmd = Signal(str, str, object)      # 다른 기기에서 본체로 온 명령 (기기, 말, 답)
     remote_msg = Signal(object)                # 보조 기기일 때 본체가 보내는 알림
+    history = Signal(list)                     # 보조 기기: 본체에 쌓인 지난 대화
 
 
 def staff_icon(tint: str, busy: bool, size=44) -> QIcon:
@@ -218,6 +220,114 @@ class Mini(QWidget):
         self.bubble.hide()
 
 
+class LevelMeter(QWidget):
+    """마이크 소리 크기 막대 + '말로 알아듣는 기준선'."""
+    def __init__(self):
+        super().__init__(); self.setMinimumHeight(34); self.level = 0.0; self.thresh = 0.0; self.speech = False
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 8, -1, -8)
+        p.setPen(QColor(160, 195, 255, 60)); p.setBrush(QColor(3, 14, 56, 170)); p.drawRoundedRect(r, 6, 6)
+        f = lambda v: min(1.0, (max(v, 1e-4) / 0.3) ** .5)        # 작은 소리도 보이도록 제곱근 눈금
+        lv = QRectF(r.x(), r.y(), r.width() * f(self.level), r.height())
+        p.setPen(Qt.NoPen); p.setBrush(QColor("#7cf3c8") if self.speech else QColor("#4a8cff")); p.drawRoundedRect(lv, 6, 6)
+        x = r.x() + r.width() * f(self.thresh)
+        p.setPen(QColor("#ffd166")); p.drawLine(QPoint(round(x), round(r.top()) - 6), QPoint(round(x), round(r.bottom()) + 6))
+
+
+class MicDialog(QDialog):
+    """마이크 설정: 장치 고르기, 감도, 말 끝 판단 시간, 실시간 소리 크기 확인."""
+    def __init__(self, win):
+        super().__init__(win); self.win = win
+        self.setWindowTitle("마이크 설정"); self.setMinimumWidth(460); self.setStyleSheet(win.styleSheet())
+        self.setAutoFillBackground(True); pal = self.palette(); pal.setColor(QPalette.Window, QColor("#06164a")); self.setPalette(pal)
+        s = config.settings()
+        v = QVBoxLayout(self); v.setSpacing(10)
+        v.addWidget(QLabel("마이크"))
+        row = QHBoxLayout(); self.dev = QComboBox(); rb = QPushButton("새로고침"); rb.clicked.connect(self._fill)
+        row.addWidget(self.dev, 1); row.addWidget(rb); v.addLayout(row)
+        v.addWidget(QLabel("소리 크기  (노란 선을 넘으면 말로 알아듣습니다)"))
+        self.meter = LevelMeter(); v.addWidget(self.meter)
+        self.hint = QLabel(""); self.hint.setObjectName("dim"); v.addWidget(self.hint)
+        self.sens = QSlider(Qt.Horizontal); self.sens.setRange(1, 10); self.sens.setValue(s["mic_sens"])
+        self.sens_l = QLabel(""); v.addWidget(self.sens_l); v.addWidget(self.sens)
+        self.pause = QSlider(Qt.Horizontal); self.pause.setRange(5, 25); self.pause.setValue(s["mic_pause"])
+        self.pause_l = QLabel(""); v.addWidget(self.pause_l); v.addWidget(self.pause)
+        self.sens.valueChanged.connect(lambda x: (config.update_settings({"mic_sens": x}), self._labels()))
+        self.pause.valueChanged.connect(lambda x: (config.update_settings({"mic_pause": x}), self._labels()))
+        row = QHBoxLayout(); t = QPushButton("말해서 확인하기"); t.setToolTip("창을 닫고 한 번 들어 봅니다. 알아들은 말이 대화에 나옵니다")
+        t.clicked.connect(self._try); c = QPushButton("닫기"); c.clicked.connect(self.accept)
+        row.addWidget(t); row.addStretch(); row.addWidget(c); v.addLayout(row)
+        self.q: "queue.Queue" = __import__("queue").Queue(); self.stream = None; self.noise = 0.01; self.peak = 0.0
+        self.timer = QTimer(self); self.timer.setInterval(40); self.timer.timeout.connect(self._tick)
+        self.dev.currentIndexChanged.connect(self._dev_changed)
+        self._resume = win.listener.running                    # 듣는 중이었으면 잠시 멈췄다가 닫을 때 다시
+        win.listener.stop()
+        self._labels(); self._fill()
+
+    def _labels(self):
+        self.sens_l.setText(f"감도  {self.sens.value()} / 10   (높을수록 작은 목소리도, 낮을수록 잡음에 덜 반응)")
+        self.pause_l.setText(f"말이 끝났다고 볼 침묵  {self.pause.value() / 10:.1f}초")
+
+    def _fill(self):
+        cur = config.settings()["mic_device"]
+        self.dev.blockSignals(True); self.dev.clear(); self.dev.addItem("Windows 기본 마이크", "")
+        try:
+            for n in voice.input_devices():
+                self.dev.addItem(n, n)
+        except Exception as e:
+            self.hint.setText(f"마이크 목록을 읽지 못했습니다: {e}")
+        if cur and self.dev.findData(cur) < 0:
+            self.dev.addItem(cur + "  (지금 연결되어 있지 않음)", cur)
+        self.dev.setCurrentIndex(max(0, self.dev.findData(cur))); self.dev.blockSignals(False)
+        self._open()
+
+    def _dev_changed(self):
+        config.update_settings({"mic_device": self.dev.currentData() or ""}); self._open()
+
+    def _open(self):
+        self._close_stream(); self.noise = 0.01
+        try:
+            self.stream = voice.open_mic(config.settings()["mic_device"], self.q.put)
+            self.hint.setText("말씀해 보십시오. 막대가 초록색이 되면 말로 알아듣는 것입니다."); self.timer.start()
+        except Exception as e:
+            self.hint.setText(f"이 마이크를 열 수 없습니다: {e}")
+
+    def _close_stream(self):
+        self.timer.stop()
+        if self.stream:
+            try:
+                self.stream.stop(); self.stream.close()
+            except Exception:
+                pass
+            self.stream = None
+
+    def _tick(self):
+        import numpy as np
+        lv = None
+        while not self.q.empty():
+            b = self.q.get_nowait(); rms = float(np.sqrt(np.mean(b * b)))
+            th = voice.speech_threshold(self.noise, self.sens.value())
+            if rms <= th:
+                self.noise = self.noise * 0.97 + rms * 0.03
+            lv = rms if lv is None else max(lv, rms)
+        if lv is None:
+            return
+        self.peak = max(lv, self.peak * .8)
+        self.meter.level = self.peak; self.meter.thresh = voice.speech_threshold(self.noise, self.sens.value())
+        self.meter.speech = lv > self.meter.thresh; self.meter.update()
+
+    def _try(self):
+        self.accept(); QTimer.singleShot(200, self.win.toggle_mic)
+
+    def done(self, r):
+        self._close_stream()
+        if self._resume and self.win.listener.wake:
+            self.win.listener.start()
+        super().done(r)
+
+
 class Main(QWidget):
     def __init__(self):
         super().__init__()
@@ -240,6 +350,9 @@ class Main(QWidget):
         self.mini = Mini(self)
         self._build_panel()
         self._build_tray()
+        QShortcut(QKeySequence("F11"), self, activated=self.toggle_fullscreen)
+        QShortcut(QKeySequence("Esc"), self, activated=self._esc)
+        self._mic_label()
 
 
         self.listener = voice.Listener(on_text=self.b.heard.emit, on_level=self.b.level.emit, on_state=self.b.vstate.emit,
@@ -275,7 +388,9 @@ class Main(QWidget):
         self.clock = QLabel(""); self.clock.setObjectName("dim")
         self.mini_btn = mini_btn = QPushButton("눈만 남기기"); mini_btn.setObjectName("chip"); mini_btn.setToolTip("창을 숨기고 화면 구석에 떠 있는 눈만 남깁니다")
         mini_btn.clicked.connect(lambda: self.set_mini(True))
-        head.addWidget(self.brand); head.addWidget(self.status); head.addStretch(); head.addWidget(self.clock); head.addWidget(mini_btn)
+        self.fs_btn = QPushButton("전체화면"); self.fs_btn.setObjectName("chip"); self.fs_btn.setToolTip("화면을 꽉 채웁니다 (F11, 나가기: Esc)")
+        self.fs_btn.clicked.connect(self.toggle_fullscreen)
+        head.addWidget(self.brand); head.addWidget(self.status); head.addStretch(); head.addWidget(self.clock); head.addWidget(self.fs_btn); head.addWidget(mini_btn)
         v.addLayout(head)
         self.eye_gap = QWidget(); self.eye_gap.setFixedHeight(0); v.addWidget(self.eye_gap)   # 좁은 창: 큰 눈 아래로 탭을 내리는 자리
 
@@ -292,7 +407,8 @@ class Main(QWidget):
             c = QPushButton(t); c.setObjectName("chip"); c.clicked.connect(lambda _, x=t: self.send(x)); chips.addWidget(c)
         chips.addStretch(); cv.addLayout(chips)
         bar = QHBoxLayout()
-        self.mic = QPushButton("●"); self.mic.setObjectName("round"); self.mic.setToolTip("말하기 (눈을 눌러도 됩니다)"); self.mic.clicked.connect(self.toggle_mic)
+        self.mic = QPushButton("●"); self.mic.setObjectName("round"); self.mic.setToolTip("말하기 (눈을 눌러도 됩니다) · 우클릭: 마이크 설정"); self.mic.clicked.connect(self.toggle_mic)
+        self.mic.setContextMenuPolicy(Qt.CustomContextMenu); self.mic.customContextMenuRequested.connect(lambda _: self.open_mic_settings())
         self.input = QLineEdit(); self.input.setObjectName("input"); self.input.setPlaceholderText("Fairy에게 말하기…")
         self.input.returnPressed.connect(lambda: self.send(self.input.text()))
         go = QPushButton("➤"); go.setObjectName("round"); go.clicked.connect(lambda: self.send(self.input.text()))
@@ -349,6 +465,8 @@ class Main(QWidget):
         self.s_m2.currentIndexChanged.connect(lambda: self._set("fallback_model", self.s_m2.currentData()))
         row.addWidget(self.s_m1); row.addWidget(QLabel("→ 한도를 다 쓰면")); row.addWidget(self.s_m2); row.addStretch(1)
         form.addRow("모델", row)
+        row = QHBoxLayout(); self.s_mic = QLabel(""); self.s_mic.setObjectName("dim"); mb = QPushButton("마이크 설정…"); mb.clicked.connect(self.open_mic_settings)
+        row.addWidget(mb); row.addWidget(self.s_mic, 1); form.addRow("마이크", row)
         self.s_wake = self._check("wake", s, lambda on: self.listener.set_wake(on)); form.addRow('항상 듣기 ("페어리" 호출)', self.s_wake)
         self.s_tts = self._check("tts", s); form.addRow("음성으로 대답", self.s_tts)
         self.s_float = self._check("float", s, lambda on: self.sync_timer.start()); form.addRow("바탕화면 모드 (다른 화면에서는 눈만 떠 있기)", self.s_float)
@@ -749,7 +867,8 @@ class Main(QWidget):
 
     def _build_tray(self):
         self.menu = QMenu()
-        for text, fn in (("Fairy 열기", lambda: self.set_mini(False)), ("눈만 남기기", lambda: self.set_mini(True)), ("말하기", self.toggle_mic)):
+        for text, fn in (("Fairy 열기", lambda: self.set_mini(False)), ("눈만 남기기", lambda: self.set_mini(True)), ("전체화면", lambda: (self.set_mini(False), self.toggle_fullscreen(True))),
+                         ("말하기", self.toggle_mic), ("마이크 설정", lambda: (self.set_mini(False), self.open_mic_settings()))):
             a = QAction(text, self); a.triggered.connect(fn); self.menu.addAction(a)
         self.menu.addSeparator()
         q = QAction("종료", self); q.triggered.connect(self.quit); self.menu.addAction(q)
@@ -849,7 +968,17 @@ class Main(QWidget):
             return
         self.busy = True; self.input.clear(); self.stop_speaking()
         self.add_msg("me", text); self.set_eye("thinking"); self.set_status("생각 중")
-        run_bg(lambda: self.b.reply.emit(self._safe_handle(text)))
+        run_bg(lambda: self.b.reply.emit(self._handle_logged(text)))
+
+    def _handle_logged(self, text):
+        r = self._safe_handle(text)
+        if not remote.is_satellite():                  # 본체에서 한 대화도 휴대폰·보조 PC에 바로 보인다
+            try:
+                from . import server
+                server.record_chat("본체", text, r)
+            except Exception as e:
+                print("[chat]", e)
+        return r
 
     @staticmethod
     def _safe_handle(text):
@@ -1106,6 +1235,21 @@ class Main(QWidget):
             store.open_url(url.toString())
 
     # ── 먼저 말 걸기 ──
+    def _show_chat(self, m, meta=""):
+        self.add_msg("me", m.get("me", ""), meta or f"📡 {m.get('dev', '')}에서 · {m.get('at', '')}")
+        self.add_msg("fairy", m.get("say", ""), SRC.get(m.get("src"), ""))
+
+    def _load_history(self):
+        try:
+            log = remote.call("/api/history")
+        except Exception:
+            return
+        self.b.history.emit(log[-8:] if isinstance(log, list) else [])
+
+    def _on_history(self, log):
+        for m in log:
+            self._show_chat(m, f"이전 대화 · {m.get('dev', '')} · {m.get('at', '')}")
+
     def _on_remote_cmd(self, device, text, r):
         """다른 PC·휴대폰에서 온 명령이 이 본체에서 실행됐다."""
         self.add_msg("me", text, f"📡 {device}에서"); self.add_msg("fairy", r.get("say", ""), SRC.get(r.get("source"), "")); self.refresh()
@@ -1118,6 +1262,10 @@ class Main(QWidget):
             if (re.fullmatch(r"\d+\.\d+\.\d+", v) and updater.cmp(v, updater.disk_version()) > 0
                     and config.settings()["auto_update"] and not updater.state.get("busy")):
                 run_bg(remote.update_from_main)
+            return
+        if t == "chat":                             # 다른 기기(본체·휴대폰)에서 나눈 대화도 여기에 그대로
+            if m.get("cid") != remote.CLIENT_ID:
+                self._show_chat(m)
             return
         if t == "nudge":
             self._on_nudges([m])
@@ -1163,6 +1311,7 @@ class Main(QWidget):
         if remote.is_satellite():                   # 보조 기기: 서버·오피스는 본체 몫. 여기서는 본체의 알림만 받는다
             self.add_msg("fairy", "이 PC는 보조 기기입니다. 모든 화면이 본체(노트북)의 내용이고, 여기서 하신 말·지시는 본체에서 실행되어 진행 과정이 실시간으로 보입니다.", "연결")
             self.office_timer.start(); self._poll_apps()
+            self.b.history.connect(self._on_history); run_bg(self._load_history)
             run_bg(lambda: remote.listen(self.b.remote_msg.emit, lambda: not self.quitting))
             return
         from . import server
@@ -1199,6 +1348,27 @@ class Main(QWidget):
         if not self.listener.wake:
             self.listener.stop()
         self.idle()
+
+    def toggle_fullscreen(self, on=None):
+        on = not self.isFullScreen() if on is None else on
+        if on:
+            self.showFullScreen()
+        else:
+            self.showNormal()
+        self.fs_btn.setText("창 모드" if on else "전체화면")
+
+    def _esc(self):
+        if self.isFullScreen():
+            self.toggle_fullscreen(False)
+        elif self.listener.oneshot:
+            self.cancel_listen()
+
+    def open_mic_settings(self):
+        MicDialog(self).exec(); self._mic_label()
+
+    def _mic_label(self):
+        s = config.settings()
+        self.s_mic.setText(f"{s['mic_device'] or 'Windows 기본 마이크'} · 감도 {s['mic_sens']} · 침묵 {s['mic_pause'] / 10:.1f}초")
 
     def set_mini(self, on):
         config.update_settings({"mini": bool(on)})

@@ -11,6 +11,8 @@
 </head>
 <body class="hero" data-tab="chat">
 <div class="bg" aria-hidden="true"></div>
+<canvas id="brain" aria-hidden="true"></canvas>
+<div id="appupd" hidden><span id="appupd-t">Fairy 앱 새 버전이 있습니다</span><button id="appupd-b">업데이트</button><button id="appupd-x" aria-label="닫기">✕</button></div>
 
 <div id="eye" role="button" tabindex="0" aria-label="Fairy — 눌러서 말하기">
   <svg viewBox="-100 -100 200 200" aria-hidden="true">
@@ -109,6 +111,7 @@
       <button id="s-relink">연결할 본체 바꾸기</button></div>
     <div class="card"><div class="label">음성</div>
       <label class="opt" id="s-wake-row"><span>항상 듣기 — "페어리"라고 부르면 반응</span><input type="checkbox" id="s-wake"></label>
+      <label class="opt"><span>말을 멈추면 자동으로 보내기</span><select id="s-autosend"><option value="0">보내지 않음 — 마이크를 다시 눌러 보내기</option><option value="2">2초 쉬면</option><option value="4">4초 쉬면</option><option value="6">6초 쉬면</option></select></label>
       <label class="opt"><span>음성으로 대답</span><input type="checkbox" id="s-tts" checked></label>
       <label class="opt"><span>목소리</span><select id="s-voice"></select></label>
       <label class="opt"><span>속도</span><input type="range" id="s-rate" min="0.7" max="1.5" step="0.05" value="1.08"></label>
@@ -149,5 +152,6 @@
 
 <script src="eye.js"></script>
 <script src="app.js"></script>
+<script src="brain.js"></script>
 </body>
 </html>

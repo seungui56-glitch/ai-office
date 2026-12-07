@@ -37,6 +37,9 @@ DEFAULT_SETTINGS = {
     "tts_rate": 6,                  # 말 속도 (%)
     "tts_pitch": 12,                # 음높이 (Hz)
     "wake": False,                  # 항상 듣기 ("페어리" 호출)
+    "mic_device": "",               # 마이크 이름 (빈칸 = Windows 기본 마이크)
+    "mic_sens": 5,                  # 마이크 감도 1~10 (높을수록 작은 목소리도 말로 알아듣는다)
+    "mic_pause": 12,                # 말이 끝났다고 볼 침묵 길이 (0.1초 단위, 5~25) — 짧으면 말하다 잠깐 쉴 때 끊긴다
     "mini": False,                  # 창 없이 눈만 띄운 채 시작
     "telegram_token": "", "telegram_chat": "", "telegram_verbose": False,   # 텔레그램 봇 (토큰은 이 PC에만 저장)
     "link": True, "link_port": 8765,    # 다른 기기(다른 PC·휴대폰)가 이 본체에 명령할 수 있게 서버를 켜 둔다
@@ -79,7 +82,8 @@ def save_json(name: str, data) -> None:
 
 LOCAL_ONLY = {"link", "link_port", "remote_screen", "role", "main_url", "main_key", "telegram_token", "telegram_chat", "telegram_verbose", "remote", "remote_id", "git_mode", "update_repo", "update_branch",
               "auto_update", "knowledge_dir", "office_engine", "backend",
-              "model", "api_fallback", "app_model", "fallback_model"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
+              "model", "api_fallback", "app_model", "fallback_model",
+              "mic_device", "mic_sens", "mic_pause"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
 
 
 def settings() -> dict:
@@ -101,6 +105,10 @@ def update_settings(patch: dict) -> dict:
             continue
         if k == "stt_model" and v not in ("tiny", "base", "small", "medium", "large-v3"):
             continue
+        if k == "mic_sens" and isinstance(v, int):
+            v = max(1, min(10, v))
+        if k == "mic_pause" and isinstance(v, int):
+            v = max(5, min(25, v))
         if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
             cur[k] = v
     save_json("settings.json", cur)

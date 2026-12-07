@@ -18,7 +18,7 @@ pending: list[dict] = []  # 접속한 화면이 없을 때 쌓아 두는 알림
 
 
 def broadcast(msg: dict) -> None:
-    if not clients:
+    if not clients and msg.get("type") == "nudge":   # 화면이 없을 때는 알림만 모아 둔다 (대화는 /api/history 가 따로 남긴다)
         pending.append(msg)
         del pending[:-5]
     for q in list(clients):
@@ -26,6 +26,30 @@ def broadcast(msg: dict) -> None:
 
 
 _loop_ref: list = []
+_chat: list = []          # 어느 기기에서 나눈 대화든 모아 둔다 → 모든 기기가 같은 대화를 본다 (최근 80개, 파일에도 남김)
+
+
+def _chat_load() -> list:
+    if not _chat:
+        _chat.extend(config.load_json("chat.json", [])[-80:])
+    return _chat
+
+
+def record_chat(dev: str, text: str, out: dict, cid: str = "") -> dict:
+    """대화 한 번(말 + Fairy의 대답)을 기록하고 연결된 모든 기기에 바로 알린다."""
+    import uuid
+    e = {"id": uuid.uuid4().hex[:10], "at": datetime.now().strftime("%H:%M"), "dev": dev[:30], "me": text[:2000],
+         "say": str(out.get("say", ""))[:4000], "src": out.get("source", ""), "cid": cid[:40]}
+    log = _chat_load(); log.append(e); del log[:-80]
+    try:
+        config.save_json("chat.json", log)
+    except Exception:
+        pass
+    if _loop_ref:
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "chat", **e})
+    return e
+
+
 EMBEDDED = False          # 데스크톱 프로그램 안에서 돌 때는 알림을 프로그램이 맡는다
 
 
@@ -147,8 +171,10 @@ def api_command(body: dict, request: Request):
     if not isinstance(body.get("text"), str) or not body["text"].strip():
         raise HTTPException(400, "text required")
     out = handle(body["text"])               # 어디서 말했든 실행은 이 본체에서
-    if on_remote and not is_local(request):
+    local = is_local(request)
+    if on_remote and not local:
         on_remote(_device(request), body["text"], out)
+    record_chat("본체 브라우저" if local else _device(request), body["text"], out, request.headers.get("x-fairy-client", ""))
     broadcast({"type": "state"})
     return out
 
@@ -250,6 +276,23 @@ def api_action(body: dict, request: Request):
     r = actions.execute(str(body.get("action")), body.get("args") if isinstance(body.get("args"), dict) else {})
     broadcast({"type": "state"})
     return _json(r)
+
+
+@app.get("/api/history")
+def api_history(after: str = ""):
+    """지금까지 나눈 대화 (after=마지막으로 본 id 이후만). 연결이 잠깐 끊겼던 기기가 놓친 대화를 채운다."""
+    log = list(_chat_load())
+    if after:
+        ids = [e["id"] for e in log]
+        log = log[ids.index(after) + 1:] if after in ids else log
+    return JSONResponse(log[-40:])
+
+
+@app.get("/api/graph")
+def api_graph():
+    """뇌 지도 (휴대폰 화면의 눈 주변 브레인맵용)."""
+    from . import graph
+    return JSONResponse(graph.build())
 
 
 @app.get("/api/state")

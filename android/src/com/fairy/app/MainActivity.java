@@ -1,14 +1,22 @@
 package com.fairy.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
@@ -26,6 +34,8 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -45,7 +55,12 @@ import javax.crypto.spec.SecretKeySpec;
 public class MainActivity extends Activity {
     private static final Pattern ID = Pattern.compile("^[a-z0-9가-힣_-]{6,30}$");
     private static final Pattern TUNNEL = Pattern.compile("^https://[a-z0-9-]+\\.(trycloudflare\\.com|lhr\\.life)$");
-    private static final int LISTEN = 7;
+    private static final int LISTEN = 7, MIC = 8, UNKNOWN = 9;
+    private static final int APP_VERSION = 2;                 // AndroidManifest.xml 의 versionCode 와 같게
+    private static final String INSTALLED = "com.fairy.app.INSTALLED";
+    private SpeechRecognizer sr;
+    private long lastLevel = 0;
+    private String pendingUpdate = "";
     private WebView web;
     private SharedPreferences prefs;
     private TextToSpeech tts;
@@ -71,6 +86,12 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onPageFinished(WebView v, String url) { if (url != null && url.startsWith("http")) retried = false; }
+        });
+        web.setDownloadListener(new android.webkit.DownloadListener() {     // 화면에서 앱(APK) 받기를 누르면 앱이 직접 설치한다
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                if (url.endsWith(".apk")) installFrom(url);
+                else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            }
         });
         setContentView(web);
         tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
@@ -112,6 +133,15 @@ public class MainActivity extends Activity {
             } });
         }
         @JavascriptInterface
+        public int version() { return APP_VERSION; }
+        /** 화면 안에서 듣기 (팝업 없음): 말하는 도중 글자가 바로 보이고, 잠깐 쉬어도 보내지 않는다 (언제 보낼지는 화면이 정한다) */
+        @JavascriptInterface
+        public void listen2() { runOnUiThread(new Runnable() { public void run() { startRec(); } }); }
+        @JavascriptInterface
+        public void stopListen() { runOnUiThread(new Runnable() { public void run() { if (sr != null) sr.cancel(); } }); }
+        @JavascriptInterface
+        public void update(final String url) { runOnUiThread(new Runnable() { public void run() { installFrom(url); } }); }
+        @JavascriptInterface
         public void speak(String text, float rate, float pitch) {
             if (!ttsReady) { js("window.fairySpoke && window.fairySpoke()"); return; }
             tts.setSpeechRate(rate); tts.setPitch(pitch);
@@ -125,8 +155,108 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ── 듣기 (화면 안) ──
+    private void startRec() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC); return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { new Bridge().listen(); return; }   // 인식기가 없으면 예전 팝업 방식
+        if (sr == null) {
+            sr = SpeechRecognizer.createSpeechRecognizer(this);
+            sr.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle b) {}
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float db) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastLevel > 90) { lastLevel = now; js("window.fairyLevel && window.fairyLevel(" + Math.max(0f, Math.min(1f, (db + 2f) / 12f)) + ")"); }
+                }
+                public void onBufferReceived(byte[] b) {}
+                public void onEndOfSpeech() {}
+                public void onError(int e) {
+                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) js("window.fairyMicDenied && window.fairyMicDenied()");
+                    else js("window.fairyEnded && window.fairyEnded(" + e + ")");
+                }
+                public void onResults(Bundle b) {
+                    js("window.fairySeg && window.fairySeg(" + JSONObject.quote(first(b)) + ")");
+                    js("window.fairyEnded && window.fairyEnded(0)");
+                }
+                public void onPartialResults(Bundle b) { js("window.fairyPartial && window.fairyPartial(" + JSONObject.quote(first(b)) + ")"); }
+                public void onEvent(int t, Bundle b) {}
+            });
+        }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000);          // 지원하는 휴대폰은 더 오래 기다린다
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000);
+        try { sr.startListening(i); } catch (Exception ex) { js("window.fairyEnded && window.fairyEnded(-1)"); }
+    }
+
+    private static String first(Bundle b) {
+        ArrayList<String> r = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        return r != null && !r.isEmpty() ? r.get(0) : "";
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req != MIC) return;
+        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startRec();
+        else js("window.fairyMicDenied && window.fairyMicDenied()");
+    }
+
+    // ── 앱 업데이트: 본체가 가진 새 APK를 받아 휴대폰의 설치 화면을 띄운다 (같은 서명이라 설정은 그대로) ──
+    private void installFrom(final String url) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            pendingUpdate = url;
+            js("window.fairyUpdate && window.fairyUpdate('설정 화면에서 \\'이 출처 허용\\'을 켠 뒤 돌아오면 이어서 설치합니다')");
+            startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), UNKNOWN);
+            return;
+        }
+        new Thread(new Runnable() { public void run() {
+            try {
+                PackageInstaller pi = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                sp.setAppPackageName(getPackageName());
+                int id = pi.createSession(sp);
+                PackageInstaller.Session ss = pi.openSession(id);
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                InputStream in = c.getInputStream();
+                OutputStream out = ss.openWrite("fairy.apk", 0, c.getContentLength() > 0 ? c.getContentLength() : -1);
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                ss.fsync(out); out.close(); in.close();
+                Intent cb = new Intent(MainActivity.this, MainActivity.class).setAction(INSTALLED).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                ss.commit(PendingIntent.getActivity(MainActivity.this, 1, cb, fl).getIntentSender());
+                ss.close();
+            } catch (Exception e) {
+                js("window.fairyUpdate && window.fairyUpdate(" + JSONObject.quote("업데이트를 받지 못했습니다: " + e.getMessage()) + ")");
+            }
+        } }).start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent it) {
+        super.onNewIntent(it);
+        if (!INSTALLED.equals(it.getAction())) return;
+        int st = it.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
+        if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = it.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) startActivity(confirm);                  // 휴대폰이 "업데이트할까요?"를 묻는다
+        } else if (st != PackageInstaller.STATUS_SUCCESS) {
+            js("window.fairyUpdate && window.fairyUpdate(" + JSONObject.quote("설치하지 못했습니다: " + it.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)) + ")");
+        }
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == UNKNOWN) {
+            if (pendingUpdate.length() > 0 && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) installFrom(pendingUpdate);
+            return;
+        }
         if (req != LISTEN) return;
         String text = "";
         if (res == RESULT_OK && data != null) {
@@ -232,5 +362,5 @@ public class MainActivity extends Activity {
     public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     @Override
-    protected void onDestroy() { if (tts != null) tts.shutdown(); super.onDestroy(); }
+    protected void onDestroy() { if (tts != null) tts.shutdown(); if (sr != null) sr.destroy(); super.onDestroy(); }
 }

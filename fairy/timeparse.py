@@ -17,9 +17,25 @@ _TIME = re.compile(
 _CLOCK = re.compile(r"(오전|오후|아침|저녁|밤|낮|새벽)?\s*(\d{1,2}):(\d{2})(에|까지)?")
 
 
+_NATIVE = {"열두": 12, "열한": 11, "열": 10, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
+_NHOUR = re.compile(r"(오전|오후|아침|저녁|밤|낮|새벽|^|[^가-힣])(\s*)(열두|열한|열|한|두|세|네|다섯|여섯|일곱|여덟|아홉)\s*시")
+_SINO = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
+_SMIN = re.compile(r"(?<![가-힣])(오십|사십|삼십|이십|십)(일|이|삼|사|오|육|칠|팔|구)?\s*분")
+
+
+def _digits(text: str) -> str:
+    """음성 인식이 글자로 적은 시각을 숫자로: '오후 세 시 삼십 분' → '오후 3시 30분', '두 시간 뒤' → '2시간 뒤'."""
+    text = _NHOUR.sub(lambda m: f"{m.group(1)}{m.group(2)}{_NATIVE[m.group(3)]}시", text)
+    def mins(m):
+        tens = 1 if m.group(1) == "십" else _SINO[m.group(1)[0]]
+        return f"{tens * 10 + (_SINO[m.group(2)] if m.group(2) else 0)}분"
+    return _SMIN.sub(mins, text)
+
+
 def parse(text: str, now: datetime | None = None):
     """(datetime|None, has_time, 남은 문장) 반환."""
     now = now or datetime.now()
+    text = _digits(text)
     rest = text
     base = None
     has_time = False

@@ -33,6 +33,14 @@ def act(s):
     return None if r is None else r[0]["action"]
 
 
+def test_spoken_korean_times():
+    """음성 인식이 글자로 적은 시각: '오후 세 시 삼십 분', '두 시간 뒤'."""
+    assert p("내일 오후 세 시에 치과")[:2] == (datetime(2026, 12, 8, 15, 0), True)
+    assert p("오전 열한 시 삼십오 분 미팅")[0] == datetime(2026, 12, 7, 11, 35)
+    assert p("두 시간 뒤에 알려줘")[0] == datetime(2026, 12, 7, 12, 0)
+    assert p("한 번 더 해줘")[0] is None
+
+
 def test_router():
     assert act("페어리, 일 시작") == "work_start"
     assert act("퇴근") == "work_stop"
@@ -331,6 +339,26 @@ def test_satellite_follows_main_update(monkeypatch, tmp_path):
     assert (tmp_path / "fairy" / "__init__.py").read_bytes() == (real / "fairy" / "__init__.py").read_bytes()
     updater.state.update(pending=False, status="")
     config.update_settings({"role": "main", "main_url": "", "link": False}); hub.apply_remote()
+
+
+def test_shared_chat_history(monkeypatch):
+    """어느 기기에서 나눈 대화든 본체에 쌓이고, 놓친 기기는 /api/history 로 채운다. 화면이 없을 때는 알림만 모아 둔다."""
+    import json, urllib.request
+    from fairy import hub
+    config.update_settings({"link": True, "link_port": 0, "remote": False})
+    hub.apply_remote()
+    base = f"http://127.0.0.1:{hub.web['port']}"
+    server.pending.clear()
+    post = lambda text, cid: urllib.request.urlopen(urllib.request.Request(base + "/api/command", data=json.dumps({"text": text}).encode(), headers={
+        "Content-Type": "application/json", "X-Fairy-Client": cid})).read()
+    post("메모: 첫 번째 기기", "a1"); post("메모: 두 번째 기기", "b2")
+    hist = json.loads(urllib.request.urlopen(base + "/api/history").read())
+    assert [h["me"] for h in hist[-2:]] == ["메모: 첫 번째 기기", "메모: 두 번째 기기"] and hist[-1]["cid"] == "b2" and hist[-1]["say"]
+    after = json.loads(urllib.request.urlopen(base + "/api/history?after=" + hist[-2]["id"]).read())
+    assert [h["me"] for h in after] == ["메모: 두 번째 기기"]
+    assert not any(m.get("type") in ("chat", "state") for m in server.pending)    # 대화·상태 신호는 '놓친 알림'이 아니다
+    assert json.loads(urllib.request.urlopen(base + "/api/graph").read())["nodes"]
+    config.update_settings({"link": False}); hub.apply_remote()
 
 
 def test_model_fallback(monkeypatch):

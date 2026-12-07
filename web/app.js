@@ -10,8 +10,10 @@ if (!HAS_TTS) window.speechSynthesis = { speaking: false, cancel() {}, speak() {
 const urlKey = new URLSearchParams(location.search).get('key');
 if (urlKey) { LS('key', urlKey); history.replaceState(null, '', location.pathname); }
 const KEY = LS('key') || '';
+// 이 화면이 한 말인지 구별하는 표시 (본체·다른 기기에서 나눈 대화는 여기에도 그대로 보여 준다)
+const CID = LS('cid') || (LS('cid', 'w-' + Math.random().toString(36).slice(2, 12)), LS('cid'));
 async function api(path, body) {
-  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Fairy-Key': KEY }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Fairy-Key': KEY, 'X-Fairy-Client': CID }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) throw new Error('접속 키가 필요합니다. PC 터미널에 표시된 휴대폰용 주소로 접속해 주세요.');
   if (!r.ok) throw new Error('서버 오류 ' + r.status);
   return r.json();
@@ -58,7 +60,7 @@ const SRC = { local: '로컬 처리 · API 0', learned: '학습한 명령 · API
 async function send(text) {
   text = text.trim();
   if (!text || busy) return;
-  busy = true; stopListening(); speechSynthesis.cancel();
+  busy = true; if (dict) dictReset(); stopListening(); speechSynthesis.cancel();
   addMsg('me', text); $('#text').value = '';
   Eye.set('thinking'); status('생각 중');
   try {
@@ -73,7 +75,7 @@ async function send(text) {
   }
   busy = false; idle();
 }
-function idle() { if (!listening && !speechSynthesis.speaking) { Eye.set('idle'); status(wake ? '"페어리"라고 불러 주세요' : '대기 중'); } }
+function idle() { if (!dict && !speechSynthesis.speaking) { Eye.set('idle'); status(wake ? '"페어리"라고 불러 주세요' : '대기 중'); } }
 $('#bar').addEventListener('submit', (e) => { e.preventDefault(); send($('#text').value); });
 $('#chips').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') send(e.target.textContent); });
 
@@ -118,63 +120,119 @@ addEventListener('pointerdown', () => { if (queued) { const t = queued; queued =
 
 // ── 음성 인식 ──
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, wake = false, wakePaused = false, finalText = '';
-window.fairyHeard = (t) => {
-  listening = false; $('#mic').classList.remove('on');
-  if (t && t.trim()) send(t.trim()); else idle();
-};
-function startListening(oneShot = true) {
-  if (APP) {                                     // 앱: 한 번 듣기만 (항상 듣기는 앱에서 지원하지 않는다)
-    if (!oneShot || listening) return;
-    APP.stop(); listening = true; $('#mic').classList.add('on'); Eye.set('listening'); status('듣는 중');
-    APP.listen(); return;
+let rec = null, wrec = null, listening = false, wake = false, wakePaused = false;
+// ── 받아쓰기: 말한 내용은 입력창에 쌓이고, 말하다 잠깐 쉬어도 보내지 않는다.
+//    다 말하면 마이크(또는 눈)를 다시 누르거나 ➤ 를 누른다. 설정에서 'N초 쉬면 자동으로 보내기'를 고를 수 있다.
+let dict = false, dictBase = '', sendT = null, countT = null;
+const autoSec = () => +($('#s-autosend').value || 0);
+const NEW_APP = !!(APP && APP.listen2);
+function dictShow(interim = '') { $('#text').value = (dictBase + interim).replace(/\s+/g, ' ').trimStart(); }
+function dictStatus(left) { status(left ? left + '초 뒤 보냄 · 말하면 계속' : '듣는 중 · 끝나면 마이크'); }
+function clearSend() { clearTimeout(sendT); clearInterval(countT); }
+function dictStart() {
+  if (dict) return;
+  speechSynthesis.cancel(); if (APP) APP.stop(); stopListening();
+  dict = true; dictBase = $('#text').value.trim(); if (dictBase) dictBase += ' ';
+  $('#mic').classList.add('on'); $('#text').classList.add('dict'); Eye.set('listening'); dictStatus();
+  recStart();
+}
+function dictReset() { dict = false; clearSend(); recStop(); $('#mic').classList.remove('on'); $('#text').classList.remove('dict'); }
+function dictEnd(sendIt) {
+  if (!dict) return;
+  dictReset();
+  const t = $('#text').value.trim();
+  if (sendIt && t) send(t); else idle();
+}
+function armSend() {                 // 말 한 덩어리가 끝났다 → (설정했으면) 조용한 채로 N초 지나면 보낸다
+  clearSend();
+  const sec = autoSec(); if (!sec || !$('#text').value.trim()) { dictStatus(); return; }
+  let left = sec; dictStatus(left);
+  countT = setInterval(() => { left--; if (left > 0 && dict) dictStatus(left); }, 1000);
+  sendT = setTimeout(() => dictEnd(true), sec * 1000);
+}
+function heardPart(t) { clearSend(); dictStatus(); dictShow(t); Eye.pulse(.4); }                    // 말하는 중 (아직 확정 전)
+function heardSeg(t) { if (t && t.trim()) dictBase += t.trim() + ' '; dictShow(); armSend(); }    // 한 덩어리 확정
+// 휴대폰 앱(새 버전): 화면 안에서 계속 듣는다 (팝업 없음). 휴대폰 인식기는 잠깐 쉬면 끝나므로 다시 켠다
+let recErr = 0;
+window.fairyPartial = (t) => { recErr = 0; if (dict) heardPart(t); };
+window.fairySeg = (t) => { recErr = 0; if (dict) heardSeg(t); };
+window.fairyEnded = (code) => {
+  listening = false; if (!dict) return;
+  if (code && ![5, 6, 7, 8].includes(code) && ++recErr > 4) {   // 조용함·못 알아들음은 정상, 그 밖의 오류가 계속되면 멈춘다
+    dictReset(); idle(); return addMsg('fairy', '음성 인식이 계속 실패합니다 (오류 ' + code + '). 휴대폰의 인터넷 연결을 확인해 주십시오.', '안내');
   }
-  if (!SR) { addMsg('fairy', '이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge를 사용해 주세요.', '안내'); return; }
-  if (listening) return;
-  rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = !oneShot; finalText = '';
+  setTimeout(() => { if (dict && !listening) recStart(); }, code === 8 ? 600 : 200);
+};
+window.fairyLevel = (v) => { if (dict) Eye.pulse(Math.min(.5, v * .5)); };
+window.fairyMicDenied = () => { dictReset(); idle(); addMsg('fairy', '마이크 권한이 필요합니다. 다시 누르면 권한을 묻습니다.', '안내'); };
+// 예전 앱: 팝업으로 한 번 듣는다 → 바로 보내지 않고 입력창에 넣어 둔다
+window.fairyHeard = (t) => {
+  listening = false;
+  if (!dict) return;
+  heardSeg(t || '');
+  if (!autoSec()) { dictReset(); status($('#text').value.trim() ? '확인 후 ➤ 보내기' : '대기 중'); if (!$('#text').value.trim()) idle(); }
+};
+function recStart() {
+  if (APP) { listening = true; if (NEW_APP) APP.listen2(); else APP.listen(); return; }
+  if (!SR) { dictReset(); idle(); addMsg('fairy', '이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge를 사용해 주세요.', '안내'); return; }
+  try { rec && rec.abort(); } catch {}
+  rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = true;
   rec.onresult = (e) => {
     let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) {
-        if (oneShot) finalText += t;
-        else if (/(페어리|패어리|페어 리|fairy)/i.test(t)) { heard(t); }
-      } else interim += t;
-    }
-    Eye.pulse(.5);
-    if (oneShot) $('#text').value = finalText + interim;
-    else if (/(페어리|패어리)/.test(interim)) { Eye.set('listening'); status('듣는 중'); }
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) heardSeg(t); else interim += t; }
+    if (interim) heardPart(interim);
   };
   rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { dictReset(); idle(); addMsg('fairy', '마이크 권한이 필요합니다. 주소창의 자물쇠 아이콘에서 마이크를 허용해 주세요. 휴대폰은 https 주소로 접속해야 합니다.', '안내'); }
+  };
+  rec.onend = () => { listening = false; if (dict) setTimeout(() => { if (dict) recStart(); }, 200); };
+  try { rec.start(); listening = true; } catch {}
+}
+function recStop() {
+  listening = false;
+  if (APP) { if (APP.stopListen) APP.stopListen(); return; }
+  if (rec) { rec.onend = null; try { rec.stop(); } catch {} rec = null; }
+}
+// ── 항상 듣기 (브라우저): "페어리"를 들으면 받아쓰기로 넘어간다 ──
+function startListening() {
+  if (!SR || dict || wrec) return;
+  wrec = new SR(); wrec.lang = 'ko-KR'; wrec.interimResults = true; wrec.continuous = true;
+  wrec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal && /(페어리|패어리|페어 리|fairy)/i.test(t)) return heard(t);
+      if (!e.results[i].isFinal && /(페어리|패어리)/.test(t)) { Eye.set('listening'); status('듣는 중'); }
+    }
+  };
+  wrec.onerror = (e) => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       wake = false; $('#s-wake').checked = false; LS('wake', '0');
       addMsg('fairy', '마이크 권한이 필요합니다. 주소창의 자물쇠 아이콘에서 마이크를 허용해 주세요. 휴대폰은 https 주소로 접속해야 합니다.', '안내');
     }
   };
-  rec.onend = () => {
-    listening = false; $('#mic').classList.remove('on');
-    if (oneShot) { const t = finalText.trim() || $('#text').value.trim(); if (t) send(t); else idle(); }
-    else if (wake && !wakePaused) setTimeout(() => startListening(false), 300);   // 항상 듣기: 끊기면 다시 시작
-  };
-  try { rec.start(); } catch { return; }
-  listening = true;
-  if (oneShot) { $('#mic').classList.add('on'); Eye.set('listening'); status('듣는 중'); }
+  wrec.onend = () => { wrec = null; if (wake && !wakePaused && !dict) setTimeout(startListening, 300); };
+  try { wrec.start(); } catch { wrec = null; }
 }
-function stopListening() { if (rec && listening) { rec.onend = () => { listening = false; $('#mic').classList.remove('on'); }; try { rec.stop(); } catch {} listening = false; } }
+function stopListening() { if (wrec) { wrec.onend = null; try { wrec.stop(); } catch {} wrec = null; } }
 function heard(t) {
   const cmd = t.replace(/^.*?(페어리|패어리|페어 리|fairy)[\s,야아]*/i, '').trim();
-  if (cmd.length < 2) { stopListening(); speechSynthesis.cancel(); setTimeout(() => startListening(true), 250); }   // 이름만 불렀으면 이어서 듣는다
+  stopListening();
+  if (cmd.length < 2) { speechSynthesis.cancel(); setTimeout(dictStart, 250); }   // 이름만 불렀으면 이어서 받아쓴다
   else send(cmd);
 }
 function pauseWake() { wakePaused = true; stopListening(); }
-function resumeWake() { wakePaused = false; if (wake && !listening && !busy) setTimeout(() => { if (!listening && !busy) startListening(false); }, 400); }
+function resumeWake() { wakePaused = false; if (wake && !dict && !busy) setTimeout(() => { if (!dict && !busy) startListening(); }, 400); }
 function toggleMic() {
-  if (APP) { if (!listening) startListening(true); return; }
-  if (speechSynthesis.speaking) { speechSynthesis.cancel(); }
-  if (listening && rec && !rec.continuous) { try { rec.stop(); } catch {} return; }
-  stopListening(); setTimeout(() => startListening(true), 120);
+  if (speechSynthesis.speaking) speechSynthesis.cancel();
+  if (APP) APP.stop();
+  if (dict) {
+    if (APP && !NEW_APP && !listening) { clearSend(); dictStatus(); recStart(); return; }   // 예전 앱: 이어서 한 번 더 듣기
+    return dictEnd(true);                                                              // 다시 누르면 = 다 말했다 → 보내기
+  }
+  dictStart();
 }
 $('#mic').addEventListener('click', toggleMic);
+$('#text').addEventListener('input', () => { if (dict) { dictBase = $('#text').value.trim() + ' '; clearSend(); dictStatus(); } });   // 받아쓰는 중 손으로 고치면 그대로 이어 간다
 $('#eye').addEventListener('click', toggleMic);
 $('#eye').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMic(); } });
 
@@ -226,9 +284,10 @@ for (const k of ['nudges', 'auto_reflect', 'work_start', 'user_title', 'daily_to
 }
 for (const k of ['rate', 'pitch']) { if (LS(k)) $('#s-' + k).value = LS(k); $('#s-' + k).addEventListener('change', (e) => LS(k, e.target.value)); }
 $('#s-voice').addEventListener('change', (e) => LS('voice', e.target.value));
+$('#s-autosend').value = LS('autosend') ?? '0'; $('#s-autosend').addEventListener('change', (e) => LS('autosend', e.target.value));
 $('#s-tts').checked = LS('tts') !== '0'; $('#s-tts').addEventListener('change', (e) => { LS('tts', e.target.checked ? '1' : '0'); if (!e.target.checked) speechSynthesis.cancel(); });
 $('#s-test').addEventListener('click', () => speak('음성 출력을 확인합니다. 지시를 기다리겠습니다, ' + (state?.title || '마스터') + '.').then(idle));
-$('#s-wake').addEventListener('change', (e) => { wake = e.target.checked; LS('wake', wake ? '1' : '0'); if (wake) { startListening(false); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } else stopListening(); idle(); });
+$('#s-wake').addEventListener('change', (e) => { wake = e.target.checked; LS('wake', wake ? '1' : '0'); if (wake) { startListening(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } else stopListening(); idle(); });
 $('#s-reflect').addEventListener('click', async (e) => { e.target.disabled = true; Eye.set('thinking'); status('회고 중');
   try { const r = await api('/api/reflect', {}); addMsg('fairy', r.say, 'Claude · 회고'); if (r.show_note) openNote(r.show_note, true); await speak(r.say); } catch (err) { addMsg('fairy', err.message, '오류'); }
   e.target.disabled = false; idle(); });
@@ -335,13 +394,54 @@ async function nudge(n) {
   Eye.set('alert'); status('알림');
   setTimeout(async () => { await speak(n.say); idle(); }, 900);
 }
+// ── 본체와 실시간으로 같은 정보: 대화·알림·진행·뇌·오피스·앱. 끊겼다 다시 붙으면 놓친 것을 채운다 ──
+let lastChat = '', opened = false, syncT = null;
+function showChat(m, old) {
+  if (m.id) lastChat = m.id;
+  if (m.cid === CID) return;                                  // 이 화면에서 한 말은 이미 떠 있다
+  addMsg('me', m.me, (old ? '이전 대화 · ' : '📡 ') + m.dev + (old ? ' · ' : '에서 · ') + m.at, 'other');
+  addMsg('fairy', m.say, SRC[m.src] || '');
+  if (old) { msgCount -= 2; layout(); }                       // 지난 대화만으로는 눈을 구석으로 보내지 않는다 (눈 주변 뇌가 보이게)
+}
+async function catchUp() {                                  // 연결이 끊겼던 사이의 대화·상태를 채운다
+  try { (await api('/api/history?after=' + encodeURIComponent(lastChat))).forEach((m) => showChat(m)); } catch {}
+  refresh(); Brain.reload();
+  const tab = document.body.dataset.tab;
+  if (tab === 'office') loadOffice(); if (tab === 'apps') loadApps(true); if (tab === 'notes' && $('#note-view').hidden) loadNotes($('#note-q').value);
+}
+function soon(fn, ms = 300) { clearTimeout(syncT); syncT = setTimeout(fn, ms); }
 function connect() {
   const es = new EventSource('/api/events?key=' + encodeURIComponent(KEY));
-  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'nudge') nudge(m); else if (m.type === 'state') refresh();
+  es.onopen = () => { if (opened) catchUp(); opened = true; };
+  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'nudge') nudge(m); else if (m.type === 'state') soon(refresh);
+    else if (m.type === 'chat') showChat(m);
     else if (m.type === 'office') { if (document.body.dataset.tab === 'office') loadOffice(); }
     else if (m.type === 'activity') { addLog(m); liveLine(m.text); if (document.body.dataset.tab === 'apps') loadApps(true); }
-    else if (m.type === 'ev' && m.src === 'office' && ['report', 'state', 'done', 'ask'].includes(m.kind) && document.body.dataset.tab === 'office') loadOffice(); };
+    else if (m.type === 'ev') {
+      Brain.event(m.kind, m.d, m.live);
+      if (m.src === 'office' && ['report', 'state', 'done', 'ask'].includes(m.kind) && document.body.dataset.tab === 'office') loadOffice();
+      if (m.src === 'pulse' && ['note', 'action'].includes(m.kind)) { soon(refresh, 600); if (document.body.dataset.tab === 'notes' && $('#note-view').hidden) loadNotes($('#note-q').value); }
+      if (m.src === 'pilot' && document.body.dataset.tab === 'apps') loadApps(true);
+    } };
+  // 휴대폰은 화면이 꺼지면 연결이 끊기기도 한다 → 다시 보면 바로 채운다
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && opened) catchUp(); });
 }
+
+// ── 휴대폰 앱 업데이트: 본체가 새 앱을 갖고 있으면 알려 주고, 누르면 앱이 직접 받아 설치한다 ──
+const APK_CODE = 2;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
+function checkApp() {
+  if (!APP) return;
+  const have = APP.version ? +APP.version() : 1;
+  if (have >= APK_CODE || LS('apk-skip') === String(APK_CODE)) return;
+  $('#appupd').hidden = false;
+  if (!APP.update) $('#appupd-t').textContent = '앱 새 버전이 있습니다. 이번 한 번만 휴대폰 브라우저(Chrome)에서 ' + location.origin + '/fairy.apk 를 열어 설치해 주세요. 다음부터는 앱 안에서 바로 업데이트됩니다.';
+}
+$('#appupd-b').addEventListener('click', () => {
+  if (APP && APP.update) { APP.update(location.origin + '/fairy.apk'); $('#appupd-t').textContent = '내려받는 중… 설치 화면이 뜨면 "설치"를 누르세요'; }
+  else if (navigator.clipboard) navigator.clipboard.writeText(location.origin + '/fairy.apk').then(() => { $('#appupd-t').textContent = '주소를 복사했습니다. Chrome에 붙여 넣어 여세요.'; });
+});
+$('#appupd-x').addEventListener('click', () => { $('#appupd').hidden = true; LS('apk-skip', String(APK_CODE)); });
+window.fairyUpdate = (msg) => { $('#appupd').hidden = false; $('#appupd-t').textContent = msg; };
 
 // ── 시작 ──
 setInterval(() => { const d = new Date(); $('#clock').textContent = d.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', weekday: 'short' }) + '  ' + d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }); }, 1000);
@@ -349,11 +449,12 @@ setInterval(() => { const d = new Date(); $('#clock').textContent = d.toLocaleDa
   layout();
   try {
     await refresh();
+    try { const hist = await api('/api/history'); hist.slice(-6).forEach((m) => showChat({ ...m, cid: '' }, true)); if (hist.length) lastChat = hist[hist.length - 1].id; } catch {}
     const h = await api('/api/hello');
     if (h.say) { addMsg('fairy', h.say, '브리핑'); queued = h.say; speak(h.say).then(idle); }
     (h.pending || []).forEach((n) => addMsg('fairy', n.say, '놓친 알림', 'nudge'));
-    connect();
-    if (LS('wake') === '1' && SR) { $('#s-wake').checked = true; wake = true; startListening(false); }
+    connect(); checkApp();
+    if (LS('wake') === '1' && SR && !APP) { $('#s-wake').checked = true; wake = true; startListening(); }
     idle();
   } catch (e) { addMsg('fairy', e.message, '오류'); Eye.set('sleep'); status('연결 안 됨'); }
 })();

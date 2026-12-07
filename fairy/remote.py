@@ -30,6 +30,9 @@ def base(force: bool = False) -> str:
     return _base["url"]
 
 
+CLIENT_ID = "pc-" + __import__("uuid").uuid4().hex[:12]     # 이 보조 PC가 한 말인지 구별 (같은 대화가 두 번 뜨지 않게)
+
+
 def main_src():
     """보조 PC 업데이트용 (본체 주소, 접속 키). 본체를 못 찾으면 None."""
     b = base()
@@ -57,6 +60,7 @@ def call(path: str, body: dict | None = None, timeout: int = 320):
         raise RuntimeError("본체를 찾지 못했습니다. 본체가 켜져 있고 인터넷 연동이 켜져 있는지 확인해 주십시오.")
     req = urllib.request.Request(b + path, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json", "X-Fairy-Key": config.settings()["main_key"].strip(),
+                                          "X-Fairy-Client": CLIENT_ID,
                                           "X-Fairy-Device": urllib.parse.quote(platform.node() or "PC")})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
