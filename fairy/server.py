@@ -117,7 +117,7 @@ def api_state():
         "events": store.events_between(day0, day0 + timedelta(days=7)),
         "tasks": store.tasks() + store.done_today(), "work": store.work_state(),
         "usage": store.usage_today(), "budget": s["daily_token_budget"],
-        "claude": brain.client() is not None, "model": s["model"],
+        "claude": brain.backend_info(), "model": s["model"],
         "apps": store.apps(), "builtin": sorted(list(store.BUILTIN) + list(store.SITES)),
         "shortcuts": [{"phrase": x["phrase"], "uses": x["uses"]} for x in store.shortcuts()],
         "settings": s, "vault": str(config.VAULT),

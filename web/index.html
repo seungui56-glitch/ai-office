@@ -84,6 +84,10 @@
       <label class="opt"><span>음높이</span><input type="range" id="s-pitch" min="0.6" max="1.8" step="0.05" value="1.15"></label>
       <button id="s-test">목소리 테스트</button>
     </div>
+    <div class="card"><div class="label">Claude 연결</div>
+      <label class="opt"><span>호출 경로</span><select id="s-backend"><option value="auto">자동 (앱 로그인 우선)</option><option value="app">앱 로그인만</option><option value="api">API 키만</option></select></label>
+      <div class="sub" id="conn"></div>
+    </div>
     <div class="card"><div class="label">가이드</div>
       <label class="opt"><span>먼저 말 걸기 (일정·업무 재촉·휴식)</span><input type="checkbox" id="s-nudges"></label>
       <label class="opt"><span>업무 시작 시각</span><input type="time" id="s-work_start"></label>

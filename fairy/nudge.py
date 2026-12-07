@@ -93,7 +93,7 @@ def tick() -> list[dict]:
     if now >= now.replace(hour=rh, minute=rm) and _once(st, "reflect"):
         done = len(store.done_today())
         say = f"{T}, 하루를 마감합니다. 오늘 근무 {store.fmt_min(w['today_min'])}, 완료한 할 일 {done}건입니다."
-        if s["auto_reflect"] and brain.client() is not None:
+        if s["auto_reflect"] and brain.backend() is not None:
             r = brain.reflect()
             if r["ok"]:
                 say += " 회고를 노트로 정리해 두었습니다."

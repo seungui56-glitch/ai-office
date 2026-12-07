@@ -176,7 +176,7 @@ async function refresh() {
 
   const u = state.usage, used = u.input + u.output;
   $('#usage-bar').style.width = (state.budget ? Math.min(100, used / state.budget * 100) : 0) + '%';
-  $('#usage-text').textContent = (state.claude ? state.model : 'Claude 미연결 (API 키 없음)') + ' · 호출 ' + u.calls + '회 · ' + used.toLocaleString() + (state.budget ? ' / ' + state.budget.toLocaleString() : '') + ' 토큰 · 로컬 처리 ' + (u.local || 0) + '회';
+  $('#usage-text').textContent = ({ app: 'Claude 앱 로그인 연동', api: 'API 키 · ' + state.model }[state.claude.active] || 'Claude 미연결') + ' · 호출 ' + u.calls + '회 · ' + used.toLocaleString() + (state.budget ? ' / ' + state.budget.toLocaleString() : '') + ' 토큰 · 로컬 처리 ' + (u.local || 0) + '회';
 
   const apps = Object.entries(state.apps);
   $('#apps').replaceChildren(...(apps.length ? apps.map(([name, a]) => { const li = el('li'); li.append(el('span', 't', name), el('span', 'm', a.cmd.length > 28 ? '…' + a.cmd.slice(-27) : a.cmd));
@@ -185,7 +185,8 @@ async function refresh() {
   $('#shortcuts').replaceChildren(...(state.shortcuts.length ? state.shortcuts.map((s) => { const li = el('li'); li.append(el('span', 't', s.phrase), el('span', 'm', s.uses + '회 사용')); return li; }) : [el('li', 'empty', 'Claude가 반복되는 요청을 발견하면 여기에 학습됩니다')]));
   $('#vault-path').textContent = '볼트 위치 (Obsidian에서 폴더 열기): ' + state.vault;
   if (!settingsLoaded) { settingsLoaded = true; for (const k of ['nudges', 'auto_reflect']) $('#s-' + k).checked = state.settings[k];
-    for (const k of ['work_start', 'user_title', 'daily_token_budget']) $('#s-' + k).value = state.settings[k]; }
+    for (const k of ['work_start', 'user_title', 'daily_token_budget', 'backend']) $('#s-' + k).value = state.settings[k]; }
+  const c = state.claude; $('#conn').textContent = '앱 로그인: ' + (c.app ? '로그인됨' : c.app_installed ? '로그아웃 상태 — 터미널에서 claude 실행 후 /login' : 'Claude Code 미설치') + ' · API 키: ' + (c.api ? '있음' : '없음') + ' · 현재 사용: ' + ({ app: '앱 로그인', api: 'API 키' }[c.active] || '없음');
 }
 let settingsLoaded = false;
 $('#work-btn').addEventListener('click', async () => { const r = await act(state?.work.working ? 'work_stop' : 'work_start', {}); addMsg('fairy', r.say, '버튼'); speak(r.say).then(idle); });
@@ -194,7 +195,7 @@ $('#task-form').addEventListener('submit', async (e) => { e.preventDefault(); co
 $('#app-form').addEventListener('submit', async (e) => { e.preventDefault(); await act('register_app', { name: $('#app-name').value, cmd: $('#app-cmd').value }); e.target.reset(); });
 
 // ── 설정 ──
-for (const k of ['nudges', 'auto_reflect', 'work_start', 'user_title', 'daily_token_budget']) {
+for (const k of ['nudges', 'auto_reflect', 'work_start', 'user_title', 'daily_token_budget', 'backend']) {
   $('#s-' + k).addEventListener('change', (e) => { const t = e.target; api('/api/settings', { [k]: t.type === 'checkbox' ? t.checked : t.type === 'number' ? Math.max(0, parseInt(t.value || '0', 10)) : t.value }).then(refresh); });
 }
 for (const k of ['rate', 'pitch']) { if (LS(k)) $('#s-' + k).value = LS(k); $('#s-' + k).addEventListener('change', (e) => LS(k, e.target.value)); }

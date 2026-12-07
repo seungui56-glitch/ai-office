@@ -2,7 +2,8 @@ import os, sys, tempfile
 os.environ["FAIRY_VAULT"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from datetime import datetime
-from fairy import timeparse, router, store, vault, actions, server, nudge
+from fairy import timeparse, router, store, vault, actions, server, nudge, config, brain
+config.update_settings({"backend": "api"})  # 테스트 중에는 실제 Claude를 부르지 않는다
 
 NOW = datetime(2026, 12, 7, 10, 0)  # 월요일
 
@@ -64,3 +65,11 @@ def test_flow():
     assert actions.execute("register_app", {"name": "x", "cmd": "y"}, from_ai=True)["ok"] is False
     assert "Claude" in server.handle("양자컴퓨터 조사해줘")["say"]  # 키 없음 → 안내
     assert isinstance(nudge.tick(), list) and nudge.greeting()
+
+
+def test_app_protocol():
+    d = brain._parse_app('설명 {"say": "네", "commands": [{"action": "list_tasks", "args": {}}], "need_results": false} 끝')
+    assert d["say"] == "네" and d["commands"][0]["action"] == "list_tasks"
+    assert brain._parse_app("그냥 문장")["say"] == "그냥 문장"
+    assert "add_event(title, when, remind_min?)" in brain._action_spec()
+    assert config.update_settings({"backend": "이상한값"})["backend"] == "api"

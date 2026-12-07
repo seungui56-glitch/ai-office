@@ -17,6 +17,8 @@ LOCK = threading.RLock()
 DEFAULT_SETTINGS = {
     "user_title": "마스터",
     "model": os.environ.get("FAIRY_MODEL", "claude-opus-5-5"),
+    "backend": "auto",              # auto(앱 로그인 우선 → API 키) | app | api
+    "app_model": "",                # 앱 로그인 경로의 모델. 비우면 계정 기본값
     "effort": os.environ.get("FAIRY_EFFORT", "medium"),
     "daily_token_budget": 300_000,  # 하루 Claude 토큰 상한 (입력+출력). 0이면 무제한
     "work_start": "10:00",          # 이 시각까지 업무를 시작 안 하면 재촉
@@ -64,6 +66,8 @@ def settings() -> dict:
 def update_settings(patch: dict) -> dict:
     cur = load_json("settings.json", {})
     for k, v in patch.items():
+        if k == "backend" and v not in ("auto", "app", "api"):
+            continue
         if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
             cur[k] = v
     save_json("settings.json", cur)

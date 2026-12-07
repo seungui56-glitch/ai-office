@@ -5,7 +5,10 @@ from datetime import datetime, timedelta
 
 import anthropic
 
-from . import actions, config, store, timeparse, vault
+import json
+import re
+
+from . import actions, applogin, config, store, timeparse, vault
 
 _client: anthropic.Anthropic | None = None
 _history: list[tuple[str, str]] = []  # 최근 대화 (텍스트만 — 토큰 절약)
@@ -22,6 +25,21 @@ def client() -> anthropic.Anthropic | None:
             return None  # 자격 증명 없음 — 키를 설정하고 다시 실행하면 연결된다
         _client = c
     return _client
+
+
+def backend() -> str | None:
+    """어느 경로로 Claude를 부를지 자동 결정: 'app'(앱 로그인) | 'api'(API 키) | None."""
+    want = config.settings()["backend"]
+    if want in ("auto", "app") and applogin.logged_in():
+        return "app"
+    if want in ("auto", "api") and client() is not None:
+        return "api"
+    return None
+
+
+def backend_info() -> dict:
+    return {"active": backend(), "app": applogin.logged_in(), "app_installed": applogin.cli() is not None,
+            "api": client() is not None}
 
 
 SYSTEM = """당신은 'Fairy'. 사용자의 PC에서 돌아가는 개인 AI 비서다.
@@ -145,12 +163,15 @@ def _text(r) -> str:
 def think(user_text: str, effort: str | None = None) -> dict:
     """한 번의 요청 처리: Claude가 명령을 만들고 → 로컬에서 실행 → 결과를 돌려주는 루프."""
     T = config.settings()["user_title"]
-    if client() is None:
+    be = backend()
+    if be is None:
         return {"say": f"Claude에 연결되어 있지 않습니다, {T}. 일정·할 일·메모·프로그램 실행 같은 기본 명령은 그대로 쓰실 수 있습니다. "
-                       "리서치 기능은 API 키를 설정하면 활성화됩니다.", "executed": [], "error": "no_key"}
+                       "리서치 기능은 Claude 앱에 로그인하거나 API 키를 설정하면 자동으로 활성화됩니다.", "executed": [], "error": "no_key"}
     if not budget_left():
         return {"say": f"오늘의 Claude 사용 한도에 도달했습니다, {T}. 기본 명령은 계속 처리하겠습니다.", "executed": [], "error": "budget"}
 
+    if be == "app":
+        return _think_app(user_text, effort or config.settings()["effort"])
     messages = []
     for u, a in _history[-4:]:
         messages += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
@@ -193,6 +214,75 @@ def think(user_text: str, effort: str | None = None) -> dict:
     return {"say": say, "executed": executed, **shown}
 
 
+APP_PROTOCOL = """
+# 출력 형식 (반드시 지킬 것)
+이 경로에서는 도구 호출 대신, 답변 전체를 아래 JSON 객체 하나로만 출력한다. JSON 밖에는 아무것도 쓰지 않는다.
+{{"say": "음성으로 읽을 답변", "commands": [{{"action": "이름", "args": {{}}}}], "need_results": false}}
+- commands: 프로그램이 순서대로 실행할 명령. 없으면 빈 배열.
+- need_results: 명령 실행 결과(노트 검색·읽기, 일정 조회 등)를 보고 나서 답해야 하면 true. 프로그램이 결과를 붙여 다시 묻는다. 이때 say는 비워 둔다.
+- 웹 리서치는 WebSearch / WebFetch 도구를 직접 사용한 뒤, 최종 답만 위 JSON으로 낸다.
+
+# 사용할 수 있는 action
+{actions}
+"""
+
+
+def _action_spec() -> str:
+    lines = []
+    for t in TOOLS:
+        if "input_schema" not in t:
+            continue
+        sc = t["input_schema"]
+        args = ", ".join(k + ("" if k in sc["required"] else "?") for k in sc["properties"])
+        lines.append(f"- {t['name']}({args}): {t['description']}")
+    return "\n".join(lines)
+
+
+def _parse_app(text: str) -> dict:
+    m = re.search(r"\{.*\}", text, re.S)
+    if m:
+        try:
+            d = json.loads(m.group(0))
+            if isinstance(d, dict):
+                return d
+        except ValueError:
+            pass
+    return {"say": text.strip(), "commands": []}
+
+
+def _think_app(user_text: str, effort: str) -> dict:
+    """앱 로그인 경로: Claude가 JSON으로 명령을 내고 → 로컬에서 실행 → 필요하면 결과를 붙여 한 번 더 묻는다."""
+    T = config.settings()["user_title"]
+    system = _system() + APP_PROTOCOL.format(actions=_action_spec())
+    past = "".join(f"[{T}] {u}\n[Fairy] {a}\n" for u, a in _history[-4:])
+    prompt = (f"[이전 대화]\n{past}\n" if past else "") + f"{_context()}\n\n[{T}의 말]\n{user_text}"
+    executed, shown, say = [], {}, ""
+    try:
+        for _ in range(3):
+            text, u = applogin.ask(system, prompt, effort, config.settings()["app_model"])
+            store.add_usage(calls=1, inp=u["input"], out=u["output"])
+            d = _parse_app(text)
+            say = str(d.get("say") or "")
+            results = []
+            for c in (d.get("commands") or [])[:8]:
+                if not isinstance(c, dict):
+                    continue
+                res = actions.execute(str(c.get("action")), c.get("args") if isinstance(c.get("args"), dict) else {}, from_ai=True)
+                executed.append({"action": res["action"], "ok": res["ok"], "say": res["say"]})
+                shown.update({k: res[k] for k in ("show_note", "show_search") if k in res})
+                results.append(f"- {res['action']}: {res['say']}" + (f"\n  {str(res['data'])[:3000]}" if res.get("data") else ""))
+            if not (d.get("need_results") and results):
+                break
+            prompt += "\n\n[명령 실행 결과 — 이미 실행됨, 같은 명령을 다시 내지 말 것]\n" + "\n".join(results)
+    except applogin.AppError as e:
+        return {"say": f"앱 로그인 경로로 Claude를 호출하지 못했습니다. 로그인 상태를 확인해 주십시오, {T}.", "executed": executed,
+                "error": str(e)}
+    say = say or (" ".join(x["say"] for x in executed) if executed else "처리했습니다.")
+    _history.append((user_text, say))
+    del _history[:-6]
+    return {"say": say, "executed": executed, **shown}
+
+
 REFLECT = """오늘 하루를 회고한다. 아래는 오늘의 기록이다(프로그램이 수집).
 
 {material}
@@ -208,7 +298,8 @@ REFLECT = """오늘 하루를 회고한다. 아래는 오늘의 기록이다(프
 def reflect() -> dict:
     """하루 1회 자기 회고 — Fairy가 스스로 생각을 정리하고 내일의 가이드를 준비한다."""
     T = config.settings()["user_title"]
-    if client() is None or not budget_left():
+    be = backend()
+    if be is None or not budget_left():
         return {"ok": False, "say": "회고를 실행할 수 없습니다. Claude 연결 또는 사용 한도를 확인해 주십시오."}
     now = datetime.now()
     day = f"{now:%Y-%m-%d}"
@@ -219,11 +310,15 @@ def reflect() -> dict:
     w = store.work_state()
     parts.append(f"### 수치\n근무 {w['today_min']}분 / 완료한 할 일: {', '.join(t['title'] for t in store.done_today()) or '없음'} / "
                  f"남은 할 일: {', '.join(t['title'] for t in store.tasks()[:15]) or '없음'}")
+    prompt = REFLECT.format(material="\n\n".join(parts), title=T)
     try:
-        r = _call([{"role": "user", "content": REFLECT.format(material="\n\n".join(parts), title=T)}], "high", tools=False)
-    except (anthropic.APIError, TypeError) as e:
+        if be == "app":
+            text, u = applogin.ask(_system(), prompt, "high", config.settings()["app_model"], web=False)
+            store.add_usage(calls=1, inp=u["input"], out=u["output"])
+        else:
+            text = _text(_call([{"role": "user", "content": prompt}], "high", tools=False))
+    except (anthropic.APIError, TypeError, applogin.AppError) as e:
         return {"ok": False, "say": f"회고 중 오류가 발생했습니다. ({type(e).__name__})"}
-    text = _text(r)
     brief = ""
     if "BRIEF:" in text:
         text, brief = text.rsplit("BRIEF:", 1)

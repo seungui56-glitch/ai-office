@@ -12,13 +12,20 @@
 
 Python 3.10 이상이 필요하다. 음성 인식은 Chrome / Edge에서 동작한다.
 
-### Claude 연결 (리서치·해석 기능)
+### Claude 연결 (리서치·해석 기능) — 자동
+
+Fairy는 시작할 때와 호출할 때마다 아래 순서로 연결 경로를 스스로 찾는다. 설정할 것은 없다.
+
+1. **Claude 앱 로그인** — 이 PC에 Claude Code가 설치되어 있고 로그인되어 있으면 그 계정(데스크톱 앱과 같은 claude.ai 계정)으로 호출한다. API 키가 필요 없고 구독 사용량으로 처리된다.
+2. **API 키** — `ANTHROPIC_API_KEY` 환경 변수 또는 `ant auth login` 프로필.
+
+앱 로그인이 안 되어 있으면 한 번만 로그인한다:
 
 ```bash
-ant auth login
+claude auth login
 ```
 
-또는 환경 변수 `ANTHROPIC_API_KEY`를 설정한다. 연결하지 않아도 로컬 명령은 전부 동작한다.
+설정 탭 "Claude 연결"에서 현재 상태를 보고 경로(자동 / 앱 로그인만 / API 키만)를 고를 수 있다. 둘 다 없어도 로컬 명령은 전부 동작한다.
 
 ## 구조 — Claude는 생각만, 실행은 프로그램이
 
