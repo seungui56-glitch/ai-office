@@ -26,6 +26,19 @@ def fix_self_loop() -> bool:
     return False
 
 
+def base(force: bool = False) -> str:
+    """본체 주소. 주소 대신 연동 아이디를 적었으면 지금 주소를 찾아온다 (터널 주소는 켤 때마다 바뀌므로)."""
+    a = config.settings()["main_url"].strip()
+    if a.startswith(("http://", "https://")):
+        return a.split("?")[0].rstrip("/")
+    if force or not _base["url"] or time.time() - _base["at"] > 600:
+        url = tunnel.resolve(a) if tunnel.is_id(a) else ""
+        if url and not tunnel.verify(url, config.settings()["main_key"].strip()):
+            url = ""                                    # 접속 키를 모르는 곳: 내 본체가 아니다 → 키를 보내지 않는다
+        _base.update(url=url, at=time.time())
+    return _base["url"]
+
+
 CLIENT_ID = "pc-" + __import__("uuid").uuid4().hex[:12]     # 이 보조 PC가 한 말인지 구별 (같은 대화가 두 번 뜨지 않게)
 
 

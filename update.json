@@ -1,5 +1,5 @@
 {
- "version": "2.6.2",
+ "version": "2.6.3",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "e774a28b8c3a0485a7fb5461693caa50ee3a8037b89c309140301ca6c5851f6e",
+   "h": "b89e932cad7c8e10ab2f469c9418daecdce50062c0c998d5a57fa0ab7778eb59",
    "n": 22
   },
   {
@@ -118,8 +118,8 @@
   },
   {
    "p": "fairy/remote.py",
-   "h": "d3a0d4c8a1567c1d5fb2c5f29f784568a8d05c6072c60d41edced6420d6066f1",
-   "n": 3761
+   "h": "bea8b4a7b4403c66d0e9b75b54f5b4399e61353b63b59992113a36138c1ec71d",
+   "n": 4507
   },
   {
    "p": "fairy/router.py",
