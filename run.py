@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import socket
+import sys
 import threading
 import webbrowser
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,12 @@ def lan_ip() -> str:
         return "127.0.0.1"
     finally:
         s.close()
+
+
+def port_open(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def make_cert(ip: str):
@@ -65,6 +72,12 @@ def main():
     a = ap.parse_args()
 
     config.ensure_dirs()
+    if sys.stdout is None or sys.stderr is None:  # 창 없이 실행(pythonw)될 때는 로그 파일로 보낸다
+        sys.stdout = sys.stderr = open(config.STATE / "fairy.log", "a", encoding="utf-8", buffering=1)
+    if not a.lan and port_open(a.port):  # 이미 켜져 있으면 화면만 다시 연다
+        if not a.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{a.port}")
+        return
     kw = dict(host="127.0.0.1", port=a.port, log_level="warning")
     local = f"http://127.0.0.1:{a.port}"
     print("\n  ◉ Fairy 가동")
