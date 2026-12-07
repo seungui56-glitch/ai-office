@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, brain, config, core, nudge, store, vault
+from . import actions, brain, config, core, nudge, office, store, vault
 
 clients: set[asyncio.Queue] = set()
 pending: list[dict] = []  # 접속한 화면이 없을 때 쌓아 두는 알림
@@ -23,6 +23,16 @@ def broadcast(msg: dict) -> None:
         del pending[:-5]
     for q in list(clients):
         q.put_nowait(msg)
+
+
+_loop_ref: list = []
+EMBEDDED = False          # 데스크톱 프로그램 안에서 돌 때는 알림을 프로그램이 맡는다
+
+
+def _office_event(kind, d):
+    """오피스의 보고(완료·확인 요청)를 접속한 화면에 알림으로 보낸다."""
+    if kind in ("done", "ask") and isinstance(d, dict) and d.get("text") and _loop_ref:
+        _loop_ref[0].call_soon_threadsafe(broadcast, {"type": "nudge", "mood": "alert", "say": d["text"]})
 
 
 async def _ticker():
@@ -39,9 +49,13 @@ async def _ticker():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
-    task = asyncio.create_task(_ticker())
+    _loop_ref[:] = [asyncio.get_running_loop()]
+    if _office_event not in office.listeners:
+        office.listeners.append(_office_event)
+    task = None if EMBEDDED else asyncio.create_task(_ticker())
     yield
-    task.cancel()
+    if task:
+        task.cancel()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -51,14 +65,20 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 async def guard(request: Request, call_next):
     """이 PC(루프백)는 그대로 통과, 다른 기기는 접속 키가 있어야 한다."""
     if request.url.path.startswith("/api/"):
-        host = request.client.host if request.client else ""
-        if host not in ("127.0.0.1", "::1", "localhost"):
+        if not is_local(request):
             key = request.headers.get("x-fairy-key") or request.query_params.get("key") or ""
             if not hmac.compare_digest(key, config.access_key()):
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
         if request.method == "POST" and "application/json" not in request.headers.get("content-type", ""):
             return JSONResponse({"error": "bad content-type"}, status_code=415)  # 다른 사이트의 폼 전송 차단
     return await call_next(request)
+
+
+def is_local(request: Request) -> bool:
+    """이 PC에서 직접 온 요청인가. 터널(cloudflared·ssh)을 거친 요청은 루프백으로 들어오지만 전달 헤더가 붙어 있다."""
+    host = request.client.host if request.client else ""
+    fwd = any(h in request.headers for h in ("cf-connecting-ip", "x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "cf-ray"))
+    return host in ("127.0.0.1", "::1", "localhost") and not fwd
 
 
 _json = core.to_json
@@ -95,7 +115,8 @@ def api_state():
         "claude": brain.backend_info(), "model": s["model"],
         "apps": store.apps(), "builtin": sorted(list(store.BUILTIN) + list(store.SITES)),
         "shortcuts": [{"phrase": x["phrase"], "uses": x["uses"]} for x in store.shortcuts()],
-        "settings": s, "vault": str(config.VAULT),
+        "settings": {k: v for k, v in s.items() if k != "telegram_token"}, "vault": str(config.VAULT),
+        "office": office.summary(),
     })
 
 
@@ -121,8 +142,10 @@ def api_note(title: str):
 
 
 @app.post("/api/settings")
-def api_settings(body: dict):
-    return config.update_settings(body)
+def api_settings(body: dict, request: Request):
+    if not is_local(request):
+        body = {k: v for k, v in body.items() if k not in config.LOCAL_ONLY}
+    return {k: v for k, v in config.update_settings(body).items() if k != "telegram_token"}
 
 
 @app.post("/api/reflect")

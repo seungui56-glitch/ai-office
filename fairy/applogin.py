@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import tempfile
 import time
 
@@ -114,11 +115,13 @@ def run_worker(prompt: str, cwd: str, on_text=None, on_tool=None, resume: str = 
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         p = subprocess.Popen(cmd, cwd=cwd, env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=flags)
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=flags)
     except OSError as e:
         raise AppError(str(e))
     p.stdin.write(prompt); p.stdin.close()
-    out = {"ok": False, "text": "", "all": "", "session": resume, "input": 0, "output": 0, "error": ""}
+    out = {"ok": False, "text": "", "all": "", "session": resume, "input": 0, "output": 0, "error": "", "stderr": ""}
+    errbuf: list[str] = []
+    threading.Thread(target=lambda: errbuf.extend(p.stderr), daemon=True).start()
     started = time.time()
     for line in p.stdout:
         if (stop and stop()) or time.time() - started > timeout:
@@ -139,6 +142,9 @@ def run_worker(prompt: str, cwd: str, on_text=None, on_tool=None, resume: str = 
                         on_text(b["text"])
                 elif b.get("type") == "tool_use" and on_tool:
                     on_tool(b.get("name", ""), b.get("input") or {})
+        elif kind == "rate_limit_event":
+            from . import limits
+            limits.note_event(ev)
         elif kind == "result":
             u = ev.get("usage") or {}
             out.update(ok=not ev.get("is_error"), text=str(ev.get("result") or ""),
@@ -147,6 +153,7 @@ def run_worker(prompt: str, cwd: str, on_text=None, on_tool=None, resume: str = 
             if ev.get("is_error"):
                 out["error"] = str(ev.get("result") or ev.get("subtype"))[:300]
     p.wait()
+    out["stderr"] = "".join(errbuf)[-2000:]
     if not out["ok"] and not out["error"]:
         out["error"] = "응답 없음"
         _status["at"] = 0

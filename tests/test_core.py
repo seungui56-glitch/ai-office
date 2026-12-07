@@ -136,3 +136,101 @@ def test_office_and_graph():
             break
     assert office.summary()["level"] == 2 and office.hire("새직원", "마케터")[0]
     office.shutdown()
+
+
+def test_office_extras(tmp_path, monkeypatch):
+    """ai-office에서 옮긴 것들: 여러 회사·팀 구성, 회의, 직원 지정, git 격리 병합, 한도 대기, 텔레그램 명령, 터널 요청 구분, 업데이트."""
+    import subprocess, time, hashlib, json, threading, http.server, functools
+    from fairy import office, skills, gitwork, limits, hub, telegram, updater, tunnel
+    from fastapi.testclient import TestClient
+    config.update_settings({"office_engine": "demo"})
+    monkeypatch.setattr(skills, "install", lambda folder, found: ([dict(f, file="x.md") for f in found], []))   # 네트워크 없이
+
+    def wait(pred, sec=12):
+        for _ in range(int(sec * 10)):
+            if pred():
+                return True
+            time.sleep(.1)
+        return False
+
+    # 여러 회사 + 업종별 팀 + 기능 장착
+    ok, _ = office.add_company("영상팀", "film"); assert ok
+    o = office.summary()
+    assert o["company"]["name"] == "영상팀" and [x["role"] for x in o["staff"]] == ["프로듀서", "시나리오 작가", "연출·콘티"] and len(o["companies"]) == 2
+    assert wait(lambda: all(x.get("skills") for x in office.summary()["staff"]))
+    assert skills.search(skills.keywords_from("시나리오 작가")) and len(skills.TEAMS) == 10
+
+    # 회의 → 배분 → 완료, 그리고 직원 지정
+    r = core_handle("회의: 단편 영화 기획")
+    jid = office.summary()["jobs"][-1]["id"]
+    assert wait(lambda: office.summary()["done"] == 1)
+    j = next(x for x in office.summary()["jobs"] if x["id"] == jid)
+    assert sum(1 for x in j["reports"] if x["kind"] == "meeting") >= 4
+    core_handle("@모모 대본 초안 써줘")
+    assert wait(lambda: office.summary()["done"] == 2)
+    assert office.summary()["jobs"][-1]["steps"][0]["name"] == "모모"
+    assert office.summary()["staff"][0].keys() >= {"share", "level"}
+
+    # git 격리: worktree에서 작업 → 커밋 → 병합
+    repo = tmp_path / "repo"; repo.mkdir()
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
+    g("init", "-q"); (repo / "a.txt").write_text("1"); g("add", "."); g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    job = {"id": "job1", "title": "t", "folder": str(repo)}
+    wd = gitwork.prepare(job, "merge"); assert ".fairy-worktrees" in wd and job["wt"]
+    open(wd + "/b.txt", "w").write("2")
+    note, conflict = gitwork.finish(job, "merge")
+    assert "병합" in note and not conflict and (repo / "b.txt").exists() and job["wt"] is None
+
+    # 한도: 감지 → 대기 → 자동 재개
+    assert limits.is_limit("You've hit your limit · resets 2am (Europe/Paris)") and limits.is_transient("529 overloaded")
+    assert datetime.fromtimestamp(limits.parse_reset("limit reached ∙ resets 3pm", NOW)) == datetime(2026, 12, 7, 15, 0)
+    office._set_limit("5-hour limit reached"); assert office.summary()["limit_until"] > time.time()
+    office.order("한도 중 업무", "x"); time.sleep(.6)
+    assert office.summary()["jobs"][-1]["status"] == "queued"
+    with office.LOCK:
+        s = office.load(); s["limit_until"] = time.time() - 1; office._save(s)
+    office._wake.set(); assert wait(lambda: office.summary()["done"] == 3)
+
+    # 텔레그램: 주인 등록 전에는 접속 키만, 등록 후 명령
+    sent = []
+    monkeypatch.setattr(telegram, "_call", lambda tok, method, body=None, timeout=15: sent.append(body["text"]))
+    telegram.on_text = hub.on_telegram
+    upd = lambda text, chat=7: {"message": {"text": text, "chat": {"id": chat, "type": "private"}}}
+    telegram.handle_update("t", upd("안녕")); assert "접속 키" in sent[-1] and not config.settings()["telegram_chat"]
+    telegram.handle_update("t", upd("/start " + config.access_key())); assert config.settings()["telegram_chat"] == "7"
+    n = len(sent); telegram.handle_update("t", upd("/상태", chat=8)); assert len(sent) == n          # 남의 채팅은 무시
+    telegram.handle_update("t", upd("/상태")); assert "레벨" in sent[-1]
+    telegram.handle_update("t", upd("/업무 예고편 문구 작성")); assert "접수" in sent[-1]
+    assert wait(lambda: office.summary()["done"] == 4)
+    config.update_settings({"telegram_chat": ""})
+
+    # 터널을 거친 요청은 이 PC에서 온 것으로 치지 않는다 + 민감한 설정은 밖에서 못 바꾼다
+    c = TestClient(server.app, client=("127.0.0.1", 5000))
+    assert c.get("/api/state").status_code == 200 and "telegram_token" not in c.get("/api/state").json()["settings"]
+    assert c.get("/api/state", headers={"cf-connecting-ip": "1.2.3.4"}).status_code == 401
+    h = {"cf-connecting-ip": "1.2.3.4", "x-fairy-key": config.access_key()}
+    assert c.get("/api/state", headers=h).status_code == 200
+    c.post("/api/settings", json={"update_repo": "evil/repo", "user_title": "주인님"}, headers=h)
+    assert config.settings()["update_repo"] == "" and config.settings()["user_title"] == "주인님"
+    config.update_settings({"user_title": "마스터"})
+    assert tunnel.is_id("my-fairy-01") and not tunnel.is_id("ab") and len(tunnel.topic("my-fairy-01")) == 38
+
+    # 자동 업데이트: 해시가 맞을 때만 적용
+    site = tmp_path / "site" / "me" / "fairy" / "main"; (site / "fairy").mkdir(parents=True)
+    body = b"# new file\n"; (site / "fairy" / "zz_update_probe.py").write_bytes(body)
+    man = {"version": "99.0.0", "files": [{"p": "fairy/zz_update_probe.py", "h": "0" * 64}]}
+    (site / "update.json").write_text(json.dumps(man))
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "site")))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(updater, "RAW", f"http://127.0.0.1:{httpd.server_port}"); monkeypatch.setattr(config, "ROOT", tmp_path / "install")
+    config.update_settings({"update_repo": "me/fairy"})
+    assert updater.check()["status"] == "error" and not (tmp_path / "install" / "fairy" / "zz_update_probe.py").exists()
+    man["files"][0]["h"] = hashlib.sha256(body).hexdigest(); (site / "update.json").write_text(json.dumps(man))
+    assert updater.check()["status"] == "downloaded" and (tmp_path / "install" / "fairy" / "zz_update_probe.py").read_bytes() == body
+    man["files"][0]["p"] = "../evil.py"; (site / "update.json").write_text(json.dumps(man)); assert updater.check()["status"] == "error"
+    config.update_settings({"update_repo": ""}); httpd.shutdown(); office.shutdown()
+
+
+def core_handle(text):
+    from fairy import core
+    return core.handle(text)

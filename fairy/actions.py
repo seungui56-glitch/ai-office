@@ -180,8 +180,9 @@ def office_order(a):
     from . import office
     if not a.get("title"):
         return {"ok": False, "say": "맡길 업무의 내용이 필요합니다."}
-    j = office.order(a["title"], a.get("detail", ""), a.get("folder", ""))
-    return {"ok": True, "say": f"'{j['title']}' 업무를 오피스에 접수했습니다. 직원에게 배분하고, 끝나면 보고드리겠습니다.", "data": {"id": j["id"]}}
+    j = office.order(a["title"], a.get("detail", ""), a.get("folder", ""), meeting=bool(a.get("meeting")), staff=str(a.get("staff") or ""))
+    how = "회의를 열어 나눈 뒤 진행하고" if j["meeting"] and not j["assign"] else "지정하신 직원에게 맡기고" if j["assign"] else "직원에게 배분하고"
+    return {"ok": True, "say": f"'{j['title']}' 업무를 오피스에 접수했습니다. {how}, 끝나면 보고드리겠습니다.", "data": {"id": j["id"]}}
 
 
 def office_answer(a):

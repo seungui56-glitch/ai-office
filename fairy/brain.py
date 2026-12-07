@@ -111,8 +111,9 @@ TOOLS = [
            "commands": {"type": "array", "items": {"type": "object", "properties": {
                "action": S, "args": {"type": "object"}}, "required": ["action"]}}}, ("phrase", "commands")),
     _tool("office_order", "여러 단계가 필요하거나 파일·코드를 실제로 만들어야 하는 큰 일을 오피스 직원들에게 맡긴다. "
-          "당신(CEO)이 배분·검토하며, 끝나면 자동으로 보고된다. detail에 요구사항을 빠짐없이 적는다. folder는 작업할 폴더 경로(선택).",
-          {"title": S, "detail": S, "folder": S}, ("title", "detail")),
+          "당신(CEO)이 배분·검토하며, 끝나면 자동으로 보고된다. detail에 요구사항을 빠짐없이 적는다. folder는 작업할 폴더 경로(선택). "
+          "staff는 특정 직원 이름을 지정할 때만(선택). 여러 직원의 의견이 필요한 일은 meeting을 \"yes\"로 주면 회의 후 나눠 진행한다(선택).",
+          {"title": S, "detail": S, "folder": S, "staff": S, "meeting": S}, ("title", "detail")),
     _tool("office_status", "오피스 현황(회사 레벨, 진행 중·확인 필요 업무).", {}),
     {"type": "web_search_20260318", "name": "web_search", "max_uses": 5},
 ]

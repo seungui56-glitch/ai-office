@@ -36,6 +36,10 @@ DEFAULT_SETTINGS = {
     "tts_pitch": 12,                # 음높이 (Hz)
     "wake": False,                  # 항상 듣기 ("페어리" 호출)
     "mini": False,                  # 창 없이 눈만 띄운 채 시작
+    "telegram_token": "", "telegram_chat": "", "telegram_verbose": False,   # 텔레그램 봇 (토큰은 이 PC에만 저장)
+    "remote": False, "remote_id": "",   # 인터넷 연동(터널) 켜기, 연동 아이디(6~30자)
+    "git_mode": "merge",                # 직원이 git 저장소에서 일할 때: merge | branch | off
+    "update_repo": "", "update_branch": "main", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
     "knowledge_dir": "",            # 오피스 누적 지식 폴더 (비우면 ~/FairyKnowledge). 다음 실행부터 적용
     "office_engine": "claude",      # claude(실제 작업) | demo(화면 시험용 가짜 작업)
     "float": True,                  # 바탕화면 모드: Fairy 창이 앞에 없으면 눈만 화면 구석에 떠 있는다
@@ -68,6 +72,10 @@ def save_json(name: str, data) -> None:
         tmp.replace(p)
 
 
+LOCAL_ONLY = {"telegram_token", "telegram_chat", "telegram_verbose", "remote", "remote_id", "git_mode", "update_repo", "update_branch",
+              "auto_update", "knowledge_dir", "office_engine", "backend"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
+
+
 def settings() -> dict:
     s = dict(DEFAULT_SETTINGS)
     s.update(load_json("settings.json", {}))
@@ -78,6 +86,8 @@ def update_settings(patch: dict) -> dict:
     cur = load_json("settings.json", {})
     for k, v in patch.items():
         if k == "backend" and v not in ("auto", "app", "api"):
+            continue
+        if k == "git_mode" and v not in ("merge", "branch", "off"):
             continue
         if k == "office_engine" and v not in ("claude", "demo"):
             continue

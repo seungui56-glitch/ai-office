@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from . import actions, brain, config, core, nudge, office, store, timeparse, vault, voice
+from . import __version__, actions, brain, config, core, hub, nudge, office, skills, store, telegram, timeparse, tunnel, updater, vault, voice
 from .brainwidget import BrainWidget
 from .eyewidget import EyeWidget
 
@@ -84,7 +84,7 @@ def staff_icon(tint: str, busy: bool, size=44) -> QIcon:
 
 
 JOB_KO = {"waiting": ("확인 필요", "#ffd166"), "running": ("진행 중", "#7dffd9"), "review": ("CEO 검토", "#c9a6ff"), "queued": ("대기", "#9db4ea"),
-          "failed": ("실패", "#ff8f8f"), "stopped": ("중단", "#ff8f8f"), "done": ("완료", "#6f86c4")}
+          "paused": ("한도 대기", "#ffd166"), "failed": ("실패", "#ff8f8f"), "stopped": ("중단", "#ff8f8f"), "done": ("완료", "#6f86c4")}
 
 
 def run_bg(fn, *a):
@@ -350,6 +350,26 @@ class Main(QWidget):
         self.s_engine = QComboBox(); [self.s_engine.addItem(t, k) for k, t in (("claude", "Claude Code — 직원이 실제로 작업"), ("demo", "데모 — 화면 시험용 가짜 작업"))]
         self.s_engine.setCurrentIndex(max(0, self.s_engine.findData(s["office_engine"])))
         self.s_engine.currentIndexChanged.connect(lambda: self._set("office_engine", self.s_engine.currentData())); form.addRow("오피스 작업 엔진", self.s_engine)
+        self.s_git = QComboBox(); [self.s_git.addItem(t, k) for k, t in (("merge", "별도 브랜치에서 작업 → 검토 통과 시 자동 병합"), ("branch", "별도 브랜치에 남기기만"), ("off", "폴더에서 직접 작업"))]
+        self.s_git.setCurrentIndex(max(0, self.s_git.findData(s["git_mode"]))); self.s_git.currentIndexChanged.connect(lambda: self._set("git_mode", self.s_git.currentData()))
+        form.addRow("git 저장소에서 일할 때", self.s_git)
+        l = QLabel("휴대폰 연결"); l.setObjectName("dim"); form.addRow(l)
+        row = QHBoxLayout(); self.s_tg = QLineEdit(); self.s_tg.setEchoMode(QLineEdit.Password); self.s_tg.setPlaceholderText("저장됨 — 바꾸려면 새 토큰 입력" if s["telegram_token"] else "BotFather에서 받은 봇 토큰")
+        tb = QPushButton("연결"); tb.clicked.connect(self._tg_save); tx = QPushButton("해제"); tx.clicked.connect(self._tg_clear)
+        row.addWidget(self.s_tg, 1); row.addWidget(tb); row.addWidget(tx); form.addRow("텔레그램 봇", row)
+        self.s_tgv = self._check("telegram_verbose", s); form.addRow("텔레그램으로 중간 보고도 받기", self.s_tgv)
+        self.s_tg_info = QLabel(""); self.s_tg_info.setObjectName("dim"); self.s_tg_info.setWordWrap(True); self.s_tg_info.setTextInteractionFlags(Qt.TextSelectableByMouse); form.addRow("", self.s_tg_info)
+        row = QHBoxLayout(); self.s_remote = QCheckBox("켜기"); self.s_remote.setChecked(s["remote"]); self.s_rid = QLineEdit(s["remote_id"]); self.s_rid.setPlaceholderText("연동 아이디 (6~30자, 선택)")
+        self.s_remote.toggled.connect(self._remote_apply); self.s_rid.editingFinished.connect(self._remote_apply)
+        row.addWidget(self.s_remote); row.addWidget(self.s_rid, 1); form.addRow("인터넷 연동 (밖에서 접속)", row)
+        self.s_remote_info = QLabel(""); self.s_remote_info.setObjectName("dim"); self.s_remote_info.setWordWrap(True); self.s_remote_info.setTextInteractionFlags(Qt.TextSelectableByMouse); form.addRow("", self.s_remote_info)
+        l = QLabel("자동 업데이트"); l.setObjectName("dim"); form.addRow(l)
+        row = QHBoxLayout(); self.s_repo = QLineEdit(s["update_repo"]); self.s_repo.setPlaceholderText("GitHub 저장소 (예: 내아이디/fairy)")
+        self.s_repo.editingFinished.connect(lambda: self._set("update_repo", self.s_repo.text().strip()))
+        ub = QPushButton("지금 확인"); ub.clicked.connect(lambda: run_bg(lambda: (updater.check(), self.b.refreshed.emit(self._collect()))))
+        row.addWidget(self.s_repo, 1); row.addWidget(ub); form.addRow(f"업데이트 저장소 (현재 v{__version__})", row)
+        self.s_auto = self._check("auto_update", s); form.addRow("새 버전 자동으로 받기", self.s_auto)
+        self.s_upd_info = QLabel(""); self.s_upd_info.setObjectName("dim"); self.s_upd_info.setWordWrap(True); form.addRow("", self.s_upd_info)
         row = QHBoxLayout(); self.s_know = QLineEdit(str(office.KNOW)); self.s_know.setReadOnly(True)
         kb = QPushButton("변경"); kb.clicked.connect(self._pick_know); ko = QPushButton("열기"); ko.clicked.connect(lambda: store.open_url(QUrl.fromLocalFile(str(office.KNOW)).toString()))
         row.addWidget(self.s_know, 1); row.addWidget(kb); row.addWidget(ko); form.addRow("누적 지식 폴더", row)
@@ -363,6 +383,10 @@ class Main(QWidget):
 
     def _build_office(self):
         w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(0, 10, 0, 0); v.setSpacing(8)
+        crow = QHBoxLayout(); self.o_company = QComboBox(); self.o_company.activated.connect(lambda: office.switch(self.o_company.currentData()))
+        nc = QPushButton("새 회사"); nc.setObjectName("chip"); nc.clicked.connect(self._new_company)
+        dc = QPushButton("회사 닫기"); dc.setObjectName("chip"); dc.clicked.connect(self._close_company)
+        crow.addWidget(self.o_company, 1); crow.addWidget(nc); crow.addWidget(dc); v.addLayout(crow)
         card = QFrame(); card.setObjectName("card"); cv = QVBoxLayout(card); cv.setContentsMargins(14, 10, 14, 10); cv.setSpacing(6)
         top = QHBoxLayout(); self.o_title = QLabel(""); self.o_title.setObjectName("big"); self.o_sub = QLabel(""); self.o_sub.setObjectName("dim")
         top.addWidget(self.o_title); top.addStretch(); top.addWidget(self.o_sub); cv.addLayout(top)
@@ -375,7 +399,9 @@ class Main(QWidget):
         self.o_input.returnPressed.connect(self._order); self.o_folder = QPushButton("작업 폴더"); self.o_folder.setToolTip("비우면 FairyOffice 폴더 안에 업무별 폴더를 만듭니다")
         self.o_folder.clicked.connect(self._pick_folder); self.o_dir = ""
         go = QPushButton("지시"); go.setObjectName("primary"); go.clicked.connect(self._order)
-        row.addWidget(self.o_input, 1); row.addWidget(self.o_folder); row.addWidget(go); v.addLayout(row)
+        self.o_meet = QCheckBox("회의"); self.o_meet.setToolTip("직원들이 먼저 회의로 의견을 낸 뒤 CEO가 나눠 맡깁니다")
+        self.o_who = QComboBox(); self.o_who.setToolTip("담당 직원 (자동 = CEO가 배분)")
+        row.addWidget(self.o_input, 1); row.addWidget(self.o_who); row.addWidget(self.o_meet); row.addWidget(self.o_folder); row.addWidget(go); v.addLayout(row)
         self.o_jobs = QListWidget(); self.o_jobs.currentItemChanged.connect(lambda *_: self._show_job()); v.addWidget(self.o_jobs, 2)
         self.o_detail = QTextBrowser(); self.o_detail.setOpenLinks(False); v.addWidget(self.o_detail, 3)
         row = QHBoxLayout(); self.o_answer = QLineEdit(); self.o_answer.setPlaceholderText("확인 요청에 대한 답변 — Enter"); self.o_answer.returnPressed.connect(self._answer)
@@ -389,14 +415,25 @@ class Main(QWidget):
         o = office.summary(); self.o_state = o
         self.o_title.setText(f"Lv.{o['level']}  {o['title']}")
         self.o_sub.setText(f"완수 {o['done']}건 · 누적 지식 {o['lessons']}건 · 직원 {len(o['staff'])}/{o['slots']}명")
+        self.o_company.blockSignals(True); self.o_company.clear()
+        for c in o["companies"]:
+            self.o_company.addItem(f"{c['name']}  ·  Lv.{c['level']}" + (f"  ·  {c['project']}" if c["project"] else "") + (f"  ·  남은 업무 {c['open']}" if c["open"] else ""), c["id"])
+        self.o_company.setCurrentIndex(max(0, self.o_company.findData(o["company"]["id"]))); self.o_company.blockSignals(False)
+        who = self.o_who.currentData(); self.o_who.clear(); self.o_who.addItem("자동", "")
+        for x in o["staff"]:
+            self.o_who.addItem(x["name"], x["name"])
+        self.o_who.setCurrentIndex(max(0, self.o_who.findData(who)))
         self.o_bar.setValue(round(o["progress"] * 1000))
         ceo = office.live.get("ceo", "")
-        self.o_ceo.setText(f"CEO Fairy — {ceo or '대기 중'}" + (f"   ·   다음 레벨까지 경험치 {o['next'] - o['xp']}" if o["next"] else "   ·   최고 레벨"))
+        lim = f"   ·   ⏳ Claude 한도 대기 — {datetime.fromtimestamp(o['limit_until']):%H:%M}에 자동 재개" if o["limit_until"] else ""
+        self.o_ceo.setText(f"CEO Fairy (Lv.{o['ceo_level']}) — {ceo or '대기 중'}" + (f"   ·   다음 레벨까지 경험치 {o['next'] - o['xp']}" if o["next"] else "   ·   최고 레벨") + lim)
         self.o_staff.clear()
         for x in o["staff"]:
-            doing = x["live"] or f"대기 중 · 완수 {x['done']}건"
+            doing = x["live"] or f"대기 중 · 완수 {x['done']}건" + (f" · 사용 {x['share']}%" if x["share"] else "")
             it = QListWidgetItem(staff_icon(x["tint"], bool(x["live"])), f"{x['name']} · {x['role']} Lv.{x['level']}\n{doing[:30]}")
-            it.setData(Qt.UserRole, x["id"]); it.setToolTip(x["desc"]); self.o_staff.addItem(it)
+            it.setData(Qt.UserRole, x["id"])
+            it.setToolTip(x["desc"] + ("\n장착한 기능: " + ", ".join(m["name"] for m in x["skills"]) if x.get("skills") else "\n장착한 기능 없음 (우클릭 → 기능 다시 찾기)"))
+            self.o_staff.addItem(it)
         cur = self.o_jobs.currentItem().data(Qt.UserRole) if self.o_jobs.currentItem() else None
         self.o_jobs.blockSignals(True); self.o_jobs.clear()
         order = list(JOB_KO)
@@ -437,6 +474,8 @@ class Main(QWidget):
 
     def _on_office(self, kind, d):
         self.office_timer.start()
+        if kind == "skill":
+            self.brain.say("기능 장착: " + ", ".join(d["names"]), "#c9a6ff")
         if kind in ("done", "ask") and d.get("text"):
             self.add_msg("fairy", d["text"], "오피스", "nudge" if kind == "ask" else ""); self.mini.say(d["text"])
             if not self.busy:
@@ -445,7 +484,8 @@ class Main(QWidget):
     def _order(self):
         t = self.o_input.text().strip()
         if t:
-            self.o_input.clear(); office.order(t, t, self.o_dir)
+            self.o_input.clear(); office.order(t, t, self.o_dir, meeting=self.o_meet.isChecked(), staff=self.o_who.currentData() or "")
+            self.o_meet.setChecked(False)
 
     def _answer(self):
         j = self._cur_job(); t = self.o_answer.text().strip()
@@ -478,12 +518,34 @@ class Main(QWidget):
         ok, msg = office.hire(name, role or "담당자", desc)
         self.add_msg("fairy", msg, "오피스"); self.office_timer.start()
 
+    def _new_company(self):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "새 회사", "회사 이름:")
+        if not ok or not name.strip():
+            return
+        items = ["직접 구성 (기본 3인)"] + [f"{t['emoji']} {t['title']} — {t['desc']}" for t in skills.TEAMS]
+        pick, ok = QInputDialog.getItem(self, "새 회사", "어떤 일을 하는 회사입니까? (팀이 그에 맞게 꾸려집니다)", items, 0, False)
+        if not ok:
+            return
+        i = items.index(pick)
+        ok, msg = office.add_company(name, skills.TEAMS[i - 1]["id"] if i else "")
+        self.add_msg("fairy", msg, "오피스"); self.office_timer.start()
+
+    def _close_company(self):
+        from PySide6.QtWidgets import QMessageBox
+        c = self.o_state["company"]
+        if QMessageBox.question(self, "회사 닫기", f"'{c['name']}' 회사와 그 직원·업무 목록을 지웁니다. 쌓인 지식 폴더는 남습니다. 계속할까요?") == QMessageBox.Yes:
+            ok, msg = office.remove_company(c["id"]); self.add_msg("fairy", msg, "오피스"); self.office_timer.start()
+
     def _staff_menu(self, pos):
         it = self.o_staff.itemAt(pos)
         if not it:
             return
-        m = QMenu(self); a = m.addAction("내보내기 (해고)")
-        if m.exec(self.o_staff.mapToGlobal(pos)) == a:
+        m = QMenu(self); e = m.addAction("기능 다시 찾기"); a = m.addAction("내보내기 (해고)")
+        got = m.exec(self.o_staff.mapToGlobal(pos))
+        if got == e:
+            office.equip(it.data(Qt.UserRole))
+        elif got == a:
             if not office.fire(it.data(Qt.UserRole)):
                 self.add_msg("fairy", "작업 중인 직원은 내보낼 수 없습니다.", "오피스")
 
@@ -500,6 +562,25 @@ class Main(QWidget):
         if m["id"].startswith("n:"):
             return self.open_note(m["label"])
         self._show_md(text); self.tabs.setCurrentIndex(2)
+
+    def _tg_save(self):
+        t = self.s_tg.text().strip()
+        if re.fullmatch(r"\d+:[\w-]{20,}", t):
+            config.update_settings({"telegram_token": t, "telegram_chat": ""}); self.s_tg.clear(); self.s_tg.setPlaceholderText("저장됨 — 바꾸려면 새 토큰 입력")
+            telegram.start(); QTimer.singleShot(2500, self.refresh)
+        else:
+            self.s_tg_info.setText("토큰 형식이 올바르지 않습니다 (예: 123456:ABC-…)")
+
+    def _tg_clear(self):
+        config.update_settings({"telegram_token": "", "telegram_chat": ""}); telegram.stop(); self.s_tg.setPlaceholderText("BotFather에서 받은 봇 토큰"); self.refresh()
+
+    def _remote_apply(self, *_):
+        rid = self.s_rid.text().strip()
+        cur = config.settings()
+        if (self.s_remote.isChecked(), rid) == (cur["remote"], cur["remote_id"]):
+            return
+        config.update_settings({"remote": self.s_remote.isChecked(), "remote_id": rid})
+        run_bg(hub.apply_remote); self.refresh()
 
     def _check(self, key, s, extra=None):
         c = QCheckBox(); c.setChecked(bool(s[key]))
@@ -749,7 +830,17 @@ class Main(QWidget):
         for name, a in st["apps"].items():
             it = QListWidgetItem(f"{name}   →   {a['cmd']}"); it.setData(Qt.UserRole, name); self.apps.addItem(it)
         sc = ", ".join(f"{x['phrase']}({x['uses']}회)" for x in st["shortcuts"]) or "아직 없음 — 반복되는 요청을 Claude가 발견하면 학습됩니다"
-        self.s_info.setText(f"기본 제공 프로그램: {', '.join(list(store.BUILTIN) + list(store.SITES))}\n학습한 단축 명령: {sc}\n볼트 위치 (Obsidian에서 폴더 열기): {config.VAULT}")
+        tg = telegram.status
+        self.s_tg_info.setText(("오류: " + tg["error"]) if tg["error"] else
+                               (f"@{tg['bot']} 연결됨 · " + ("이 채팅과 연결되어 있습니다" if s["telegram_chat"] else f"봇에게 이렇게 보내 등록하십시오:  /start {config.access_key()}")) if s["telegram_token"]
+                               else "텔레그램에서 @BotFather에게 /newbot 으로 봇을 만들고 받은 토큰을 붙여 넣으십시오")
+        t = tunnel.st
+        self.s_remote_info.setText({"off": "꺼짐 — 켜면 같은 와이파이가 아니어도 휴대폰에서 접속할 수 있습니다", "starting": "연결 중… " + t["error"], "error": "오류: " + t["error"],
+                                    "on": f"접속 주소 (접속 키 포함 — 남에게 보여 주지 마십시오):\n{hub.remote_url()}" + (f"\n{t['error']}" if t["error"] else "")}[t["status"]])
+        u2 = updater.state
+        self.s_upd_info.setText({"": "저장소를 지정하면 새 버전을 자동으로 받아 다음 실행부터 적용합니다", "off": u2["error"], "latest": f"최신 버전입니다 (v{__version__})",
+                                 "downloaded": f"v{u2['latest']}을 받았습니다 — Fairy를 다시 켜면 적용됩니다", "error": "업데이트 실패: " + u2["error"]}.get(u2["status"], ""))
+        self.s_info.setText(f"다른 기기 접속 키: {config.access_key()}\n기본 제공 프로그램: {', '.join(list(store.BUILTIN) + list(store.SITES))}\n학습한 단축 명령: {sc}\n볼트 위치 (Obsidian에서 폴더 열기): {config.VAULT}")
 
     def _act(self, action, args):
         run_bg(lambda: (actions.execute(action, args), self.refresh()))
@@ -829,7 +920,7 @@ class Main(QWidget):
     def _on_nudges(self, ns):
         self.refresh()
         for n in ns:
-            self.add_msg("fairy", n["say"], "알림", "nudge"); self.mini.say(n["say"])
+            self.add_msg("fairy", n["say"], "알림", "nudge"); self.mini.say(n["say"]); hub.notify(n["say"])
             if not self.isActiveWindow() and not self.mini.isVisible() and self.tray.isVisible() and self.tray.supportsMessages():
                 self.tray.showMessage("Fairy", n["say"], eye_icon(), 8000)
             if not self.busy:
@@ -849,6 +940,7 @@ class Main(QWidget):
         if s["wake"]:
             self.listener.set_wake(True); self.idle()
         run_bg(self._nudge_job)
+        hub.start(); tunnel.on_change = self.refresh
         if any(j["status"] in ("queued", "running") for j in office.load()["jobs"]):
             office.start(); office._wake.set()             # 꺼지기 전에 하던 업무를 이어서
 
@@ -895,7 +987,7 @@ class Main(QWidget):
             e.ignore(); self.hide()                 # 눈은 화면 구석에 남는다. 완전히 끄려면 눈 또는 트레이 아이콘 우클릭 → 종료
 
     def quit(self):
-        self.quitting = True; office.shutdown(); self.stop_speaking(); self.listener.stop(); self.tray.hide()
+        self.quitting = True; office.shutdown(); hub.stop(); self.stop_speaking(); self.listener.stop(); self.tray.hide()
         QApplication.instance().quit()
 
 

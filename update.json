@@ -1,0 +1,225 @@
+{
+ "version": "2.0.0",
+ "files": [
+  {
+   "p": "Fairy.vbs",
+   "h": "ab49ce2f68dedef87471cab5200f19e2b160b2a12a66c00ccc3c33d717a42a13",
+   "n": 1148
+  },
+  {
+   "p": "README.md",
+   "h": "9c4a941b06d741d08961f5ad05075b757a40e21ff4a2253221d09563eddebd4a",
+   "n": 10369
+  },
+  {
+   "p": "debug.bat",
+   "h": "78503f5e9fa924be8a98d7a355cb34e7ec97927214b91e64e1c8ba380d22875e",
+   "n": 756
+  },
+  {
+   "p": "fairy.ico",
+   "h": "73d2b398864d16bc913ef28113a8ac4e7b4be60660e93a37696acf37be596b9d",
+   "n": 270398
+  },
+  {
+   "p": "fairy/__init__.py",
+   "h": "ffb3a541d6d590ae2369dd022dda48d20ad3fb31006feaa01661f9985cc35e20",
+   "n": 22
+  },
+  {
+   "p": "fairy/actions.py",
+   "h": "de108fdbe128aa60ad6fb39e929982e11fd2d9e0a046069277057c271eda9386",
+   "n": 11678
+  },
+  {
+   "p": "fairy/applogin.py",
+   "h": "a31df9f4dcd5e956ea25dc1dea25f4b587a8103e00ff20ae00f8eae6cd5d91df",
+   "n": 7144
+  },
+  {
+   "p": "fairy/brain.py",
+   "h": "c8693bcaf6c534fe91d536d9f7543e64c258a6411d9523e4e510c61c025816cd",
+   "n": 19986
+  },
+  {
+   "p": "fairy/brainwidget.py",
+   "h": "d2ef720bd51f53f080bfbae1eac6b91d0c4fce3e2df359dfec6346766b0a9ca3",
+   "n": 24394
+  },
+  {
+   "p": "fairy/config.py",
+   "h": "3f179a0ea1d127575bcc2e6432b9f0539881647071fe028ce56f0ae2c4ecd931",
+   "n": 4674
+  },
+  {
+   "p": "fairy/core.py",
+   "h": "6a9eb1faeb7be48533c8a0bb6c0b205cc9fbbd1e0f665e3f887c0aec7a10f032",
+   "n": 1642
+  },
+  {
+   "p": "fairy/data/catalog.json",
+   "h": "2f36a41388f076de5bfeac064b382c86c2eb5d49f577b6a6c37af326ac006829",
+   "n": 147847
+  },
+  {
+   "p": "fairy/desktop.py",
+   "h": "67210e849d79612f9e378ea2a7156e0f16bcfd6690ec213c0e56171a247f2fcb",
+   "n": 63704
+  },
+  {
+   "p": "fairy/eyewidget.py",
+   "h": "39775a2d3b73843b556bf558a9cd3bec0a40c08c8e7939c61dc2f2e1699bec72",
+   "n": 8287
+  },
+  {
+   "p": "fairy/gitwork.py",
+   "h": "3d3f016a6833e12d4c6246a0c81c8e7e866f730bd355e9481b224fd17cb48484",
+   "n": 4978
+  },
+  {
+   "p": "fairy/graph.py",
+   "h": "db65ee217a6e569eafd7281178f25e8679debe657c90af206e68fb2538c40c63",
+   "n": 4024
+  },
+  {
+   "p": "fairy/hub.py",
+   "h": "f6a8cb220f2ead1ff80a51cce5dff94e358ef88803e485fd1a8228ce148df3fd",
+   "n": 4798
+  },
+  {
+   "p": "fairy/limits.py",
+   "h": "6fc876ee9c815911b328e90f845523604c3ae34e6ba4dc256917ba31807e78c5",
+   "n": 3002
+  },
+  {
+   "p": "fairy/nudge.py",
+   "h": "3054c46bee654011c95405005be005c0748a9461ac60f0cfd20281ab9b507a04",
+   "n": 5289
+  },
+  {
+   "p": "fairy/office.py",
+   "h": "a3ad5b69d1a423cf510a66d41b2b36172d72df4d491cb20414888b07b1345625",
+   "n": 34790
+  },
+  {
+   "p": "fairy/pulse.py",
+   "h": "6d40d58cef9a5d95e3581be9ca457a50723cea5201f82f8738bb46dc753ef611",
+   "n": 1077
+  },
+  {
+   "p": "fairy/router.py",
+   "h": "10a5d5ef70d48636b476249288d781ec1118c812fb05756a7a91b726fd32b5a8",
+   "n": 7809
+  },
+  {
+   "p": "fairy/server.py",
+   "h": "f857e435449f8a54dc3a71605a7ad406f3f8963e34fffe563fc907a53c336289",
+   "n": 6453
+  },
+  {
+   "p": "fairy/skills.py",
+   "h": "bd310c12a131a7081a3b5057631334a8aade22848e891d8e020df6236fce761e",
+   "n": 17743
+  },
+  {
+   "p": "fairy/store.py",
+   "h": "b521eccf4f2084011f6857ef56700e7347426f1dfc023cc7d8678377b8ddb344",
+   "n": 11210
+  },
+  {
+   "p": "fairy/telegram.py",
+   "h": "31f14a0fd043e3352f8db29ad7fae9c696a0f91a311996b941a13c2eb370a214",
+   "n": 4039
+  },
+  {
+   "p": "fairy/timeparse.py",
+   "h": "76452aabb61e7c779ccb5ac4c154bee9a44cd87cea66c37ea9eb4fb4d60a6e69",
+   "n": 5595
+  },
+  {
+   "p": "fairy/tunnel.py",
+   "h": "dff0f725307b59a57c879359d2f3d4b4e4f37c462aef4d897146849edbae2bdd",
+   "n": 8285
+  },
+  {
+   "p": "fairy/updater.py",
+   "h": "a35a2b1d9f5186bdba1ee939b94e0780dc9b50ea34957c0d6539df462b6cf9b4",
+   "n": 3453
+  },
+  {
+   "p": "fairy/vault.py",
+   "h": "9c17c2611905a349a5184ced3a4b3fb674a1748fb748aba5ec0dcc3b083c4778",
+   "n": 7495
+  },
+  {
+   "p": "fairy/voice.py",
+   "h": "de9bac3eae038691c691d4ee0dbf2bcabb75092b544016a00743ac86910cacfb",
+   "n": 7472
+  },
+  {
+   "p": "install.bat",
+   "h": "eab116234cf8f6839eee792ccd08533cb47c877a226699e37870fc660a8c6691",
+   "n": 3248
+  },
+  {
+   "p": "requirements.txt",
+   "h": "f84b9661adfce6e8efbb93b7e8b32062bd3acdaf5902810b38080bf22e219a83",
+   "n": 208
+  },
+  {
+   "p": "run.py",
+   "h": "0ced32a10ffd208c62a364d0e3e1195f5a61e74d4ed41460a0851f2e8c1e7ef7",
+   "n": 7185
+  },
+  {
+   "p": "scripts/make_update.py",
+   "h": "5756b8f842e71a1e822ed91a61fb9812b5690ec26404d1a6effa93fc0a303c90",
+   "n": 838
+  },
+  {
+   "p": "start.bat",
+   "h": "bb2fe94fab3c2bc0f01e90808905e05c2497b20a4758bf04129dbaaa9088c41d",
+   "n": 183
+  },
+  {
+   "p": "start.sh",
+   "h": "a162c15b8386cc6b45e29123a631f5deeae3c9e5100b4e50b33f581a00f578be",
+   "n": 156
+  },
+  {
+   "p": "uninstall.bat",
+   "h": "4bbf2d9b3f6fac2917dac35643157ca3596a17780363beba2cb288f62a0a6aa4",
+   "n": 776
+  },
+  {
+   "p": "web/app.js",
+   "h": "98001f8d83186ed21520c909194cbdbfe75e3f45c27ac1c452939ae09b5923f5",
+   "n": 19579
+  },
+  {
+   "p": "web/eye.js",
+   "h": "08766326dd4167059b3ef6c01ff806d1f8f0959e440ba8c39c64dc5b9efaddb4",
+   "n": 5991
+  },
+  {
+   "p": "web/icon.svg",
+   "h": "3f273b1a73b73e6a5d923c85568515b58c488b025f6d524e1804129e9736c958",
+   "n": 409
+  },
+  {
+   "p": "web/index.html",
+   "h": "3961a89d3ad972ac89f416d07a7c6349ca5e1fc173859c3fea814eaf12a5248b",
+   "n": 6701
+  },
+  {
+   "p": "web/manifest.json",
+   "h": "4231e0abc1a851ed0e00f05904884e9a2587f9d34c14d3a53b11aef26eb87770",
+   "n": 274
+  },
+  {
+   "p": "web/style.css",
+   "h": "416aebefa84db11e910d25e6fd4535ddfc2da8880563893581f4640d7156911a",
+   "n": 9607
+  }
+ ]
+}

@@ -32,6 +32,13 @@ def route(text: str) -> list[dict] | None:
     if m and len(m.group(1).strip()) >= 2:
         body = m.group(1).strip()
         return [_cmd("office_order", title=body.split("\n")[0][:80], detail=body)]
+    m = re.search(r"^(?:회의|회의\s*지시)\s*[:：]\s*(.+)$", t, re.S) or re.search(r"^(.+?)\s*(?:을|를|은|는|좀)?\s*회의(?:해서|하고|로)\s*(?:진행|결정|나눠|정해)", t, re.S)
+    if m and len(m.group(1).strip()) >= 2:
+        body = m.group(1).strip()
+        return [_cmd("office_order", title=body.split("\n")[0][:80], detail=body, meeting=True)]
+    m = re.match(r"^@(\S+)\s+(.+)$", t, re.S)
+    if m:
+        return [_cmd("office_order", title=m.group(2).split("\n")[0][:80], detail=m.group(2).strip(), staff=m.group(1))]
     m = re.search(r"^(?:답변|오피스\s*답변)\s*[:：]\s*(.+)$", t, re.S)
     if m:
         return [_cmd("office_answer", text=m.group(1).strip())]
