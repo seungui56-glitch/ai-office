@@ -35,7 +35,8 @@ DEFAULT_SETTINGS = {
     "tts_rate": 6,                  # 말 속도 (%)
     "tts_pitch": 12,                # 음높이 (Hz)
     "wake": False,                  # 항상 듣기 ("페어리" 호출)
-    "mini": False,                  # 미니 모드로 시작
+    "mini": False,                  # 창 없이 눈만 띄운 채 시작
+    "float": True,                  # 바탕화면 모드: Fairy 창이 앞에 없으면 눈만 화면 구석에 떠 있는다
 }
 
 

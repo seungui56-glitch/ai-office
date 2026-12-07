@@ -1,13 +1,15 @@
 """Fairy 데스크톱 프로그램 (PySide6). 브라우저 엔진 없이 PC에서 직접 도는 창."""
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 
-from PySide6.QtCore import QEasingCurve, QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QPainter, QPalette, QPixmap, QRadialGradient)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -85,8 +87,11 @@ class Mini(QWidget):
     SIZE = 132
 
     def __init__(self, win):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
         self.win = win
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.base = None            # 붙어 있는 자리. 실제 위치는 여기서 살짝 떠다닌다
+        self.t0 = time.perf_counter()
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.resize(self.SIZE, self.SIZE)
         self.eye = EyeWidget(self)
@@ -97,10 +102,31 @@ class Mini(QWidget):
         self.bubble.setAttribute(Qt.WA_ShowWithoutActivating)
         self.hide_timer = QTimer(self); self.hide_timer.setSingleShot(True); self.hide_timer.timeout.connect(self.bubble.hide)
         self.anim = QVariantAnimation(self); self.anim.setDuration(380); self.anim.setEasingCurve(QEasingCurve.OutCubic)
-        self.anim.valueChanged.connect(lambda v: (self.move(v), self._place_bubble()))
+        self.anim.valueChanged.connect(self._set_base)
+        self.bob = QTimer(self); self.bob.timeout.connect(self._bob); self.bob.start(33)
         self._press = self._origin = None
         self._moved = False
         self.setToolTip("클릭: 말하기 · 더블클릭: 창 열기 · 끌기: 이동")
+
+    def _set_base(self, v):
+        self.base = QPoint(v); self.move(v); self._place_bubble()
+
+    def _bob(self):
+        """둥둥 떠다니기: 붙은 자리를 중심으로 천천히 오르내린다."""
+        if not self.isVisible() or self.base is None or self._press is not None or self.anim.state() == QVariantAnimation.Running:
+            return
+        t = time.perf_counter() - self.t0
+        amp = 3 if self.eye.mode in ("listening", "thinking") else 7
+        self.move(self.base + QPoint(round(math.sin(t * .7) * 3), round(math.sin(t * 1.3) * amp)))
+
+    def appear(self):
+        if self.isVisible():
+            return
+        self.show()
+        if self.base is None:
+            self.dock(corner=True)
+        else:
+            self.move(self.base); self.dock(corner=False)
 
     def dock(self, corner=True):
         """현재 위치에서 가장 가까운 화면 가장자리(또는 처음엔 오른쪽 아래)에 붙는다."""
@@ -111,6 +137,8 @@ class Mini(QWidget):
         else:
             x = min(max(self.x(), scr.left() + m), scr.right() - self.width() - m)
             y = min(max(self.y(), scr.top() + m), scr.bottom() - self.height() - m)
+            if self.base is not None and not self._moved:      # 끌지 않았으면 제자리 유지
+                x, y = self.base.x(), self.base.y()
             d = {"l": x - scr.left(), "r": scr.right() - self.width() - x, "t": y - scr.top(), "b": scr.bottom() - self.height() - y}
             side = min(d, key=d.get)
             if side == "l": x = scr.left() + m
@@ -131,6 +159,7 @@ class Mini(QWidget):
         scr = (QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen()).availableGeometry()
         b = self.bubble
         x = self.x() - b.width() - 8 if self.geometry().center().x() > scr.center().x() else self.x() + self.width() + 8
+        x = min(max(x, scr.left() + 8), scr.right() - b.width() - 8)
         y = min(max(self.y() + (self.height() - b.height()) // 2, scr.top() + 8), scr.bottom() - b.height() - 8)
         b.move(x, y)
 
@@ -149,9 +178,13 @@ class Mini(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self._press is not None:
             self._press = None
-            self.dock(corner=False) if self._moved else self.win.toggle_mic()
+            if self._moved:
+                self.dock(corner=False); self._moved = False
+            else:
+                self.win.toggle_mic()
 
     def mouseDoubleClickEvent(self, _):
+        self.win.listener.oneshot and self.win.cancel_listen()
         self.win.set_mini(False)
 
     def contextMenuEvent(self, e):
@@ -172,6 +205,8 @@ class Main(QWidget):
         self.quitting = False
         self.queue: list[str] = []
         self.state: dict = {}
+        self.sync_timer = QTimer(self); self.sync_timer.setSingleShot(True); self.sync_timer.setInterval(180)
+        self.sync_timer.timeout.connect(self._sync_float)
 
         self.anim = QVariantAnimation(self); self.anim.setDuration(650); self.anim.setEasingCurve(QEasingCurve.InOutCubic)
         self.anim.valueChanged.connect(self._set_dock)
@@ -206,7 +241,7 @@ class Main(QWidget):
         self.brand = QLabel("FAIRY"); self.brand.setObjectName("brand")
         self.status = QLabel("대기 중"); self.status.setObjectName("dim")
         self.clock = QLabel(""); self.clock.setObjectName("dim")
-        mini_btn = QPushButton("미니"); mini_btn.setObjectName("chip"); mini_btn.setToolTip("화면 구석에 떠 있는 작은 눈으로 전환")
+        mini_btn = QPushButton("눈만 남기기"); mini_btn.setObjectName("chip"); mini_btn.setToolTip("창을 숨기고 화면 구석에 떠 있는 눈만 남깁니다")
         mini_btn.clicked.connect(lambda: self.set_mini(True))
         head.addWidget(self.brand); head.addWidget(self.status); head.addStretch(); head.addWidget(self.clock); head.addWidget(mini_btn)
         v.addLayout(head)
@@ -271,6 +306,7 @@ class Main(QWidget):
         form.addRow("Claude 호출 경로", self.s_backend); form.addRow("", self.s_conn)
         self.s_wake = self._check("wake", s, lambda on: self.listener.set_wake(on)); form.addRow('항상 듣기 ("페어리" 호출)', self.s_wake)
         self.s_tts = self._check("tts", s); form.addRow("음성으로 대답", self.s_tts)
+        self.s_float = self._check("float", s, lambda on: self.sync_timer.start()); form.addRow("바탕화면 모드 (다른 화면에서는 눈만 떠 있기)", self.s_float)
         self.s_stt = QComboBox(); [self.s_stt.addItem(t, k) for k, t in (("tiny", "tiny — 가장 빠름"), ("base", "base"), ("small", "small — 권장"), ("medium", "medium — 정확"), ("large-v3", "large-v3 — 가장 정확, 느림"))]
         self.s_stt.setCurrentIndex(max(0, self.s_stt.findData(s["stt_model"])))
         self.s_stt.currentIndexChanged.connect(lambda: (self._set("stt_model", self.s_stt.currentData()), setattr(self.listener, "model", None)))
@@ -308,7 +344,7 @@ class Main(QWidget):
 
     def _build_tray(self):
         self.menu = QMenu()
-        for text, fn in (("Fairy 열기", lambda: self.set_mini(False)), ("미니 모드", lambda: self.set_mini(True)), ("말하기", self.toggle_mic)):
+        for text, fn in (("Fairy 열기", lambda: self.set_mini(False)), ("눈만 남기기", lambda: self.set_mini(True)), ("말하기", self.toggle_mic)):
             a = QAction(text, self); a.triggered.connect(fn); self.menu.addAction(a)
         self.menu.addSeparator()
         q = QAction("종료", self); q.triggered.connect(self.quit); self.menu.addAction(q)
@@ -611,7 +647,7 @@ class Main(QWidget):
         self.refresh()
         for n in ns:
             self.add_msg("fairy", n["say"], "알림", "nudge"); self.mini.say(n["say"])
-            if not self.isActiveWindow() and not self.mini.isVisible() and self.tray.isVisible():
+            if not self.isActiveWindow() and not self.mini.isVisible() and self.tray.isVisible() and self.tray.supportsMessages():
                 self.tray.showMessage("Fairy", n["say"], eye_icon(), 8000)
             if not self.busy:
                 self.set_eye("alert"); self.set_status("알림")
@@ -631,20 +667,47 @@ class Main(QWidget):
             self.listener.set_wake(True); self.idle()
         run_bg(self._nudge_job)
 
-    # ── 창 / 미니 / 종료 ──
+    # ── 창 / 바탕화면 모드 / 종료 ──
+    def _sync_float(self):
+        """바탕화면 모드: Fairy 창을 보고 있을 때는 창 안의 눈만, 다른 화면으로 가면 눈만 구석에 떠 있는다."""
+        if self.quitting:
+            return
+        in_front = self.isVisible() and not self.isMinimized() and self.isActiveWindow()
+        want = not in_front and (config.settings()["float"] or not self.isVisible())
+        if want:
+            self.mini.appear()
+        elif in_front:
+            self.mini.hide()
+
+    def changeEvent(self, e):
+        if e.type() in (QEvent.ActivationChange, QEvent.WindowStateChange):
+            self.sync_timer.start()
+        super().changeEvent(e)
+
+    def showEvent(self, e):
+        self.sync_timer.start(); super().showEvent(e)
+
+    def hideEvent(self, e):
+        self.sync_timer.start(); super().hideEvent(e)
+
+    def cancel_listen(self):
+        self.listener.oneshot = False
+        if not self.listener.wake:
+            self.listener.stop()
+        self.idle()
+
     def set_mini(self, on):
         config.update_settings({"mini": bool(on)})
         if on:
-            self.hide(); self.mini.show(); self.mini.dock(corner=True)
+            self.hide(); self.mini.appear()
         else:
-            self.mini.hide(); self.show(); self.showNormal(); self.raise_(); self.activateWindow()
+            self.show(); self.showNormal(); self.raise_(); self.activateWindow(); self.mini.hide()
 
     def closeEvent(self, e):
         if self.quitting or not self.tray.isVisible():
             self.listener.stop(); self.mini.close(); e.accept()
         else:                                        # 창을 닫아도 꺼지지 않고 트레이에 남아 알림을 계속 준다
-            e.ignore(); self.hide()
-            self.tray.showMessage("Fairy", "트레이에서 계속 실행 중입니다. 종료하려면 아이콘을 우클릭하세요.", eye_icon(), 4000)
+            e.ignore(); self.hide()                 # 눈은 화면 구석에 남는다. 완전히 끄려면 눈 또는 트레이 아이콘 우클릭 → 종료
 
     def quit(self):
         self.quitting = True; self.stop_speaking(); self.listener.stop(); self.tray.hide()

@@ -97,6 +97,26 @@ def make_cert(ip: str):
     return cert_p, key_p
 
 
+def fail() -> int:
+    """창 없이 실행 중 오류가 나면 조용히 죽지 않고, 로그에 남기고 알림 창을 띄운다."""
+    import traceback
+    log = config.STATE / "fairy.log"
+    text = traceback.format_exc()
+    try:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] 시작 실패\n{text}")
+    except OSError:
+        pass
+    last = text.strip().splitlines()[-1]
+    msg = f"Fairy를 시작하지 못했습니다.\n\n{last}\n\n자세한 내용: {log}\n부품이 빠졌다면 install.bat을 다시 실행해 주세요."
+    if platform.system() == "Windows":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, msg, "Fairy", 0x10)
+    else:
+        print(msg, file=sys.__stderr__ or sys.stderr)
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser(description="Fairy — 개인 AI 비서")
     ap.add_argument("--lan", action="store_true", help="휴대폰 등 같은 네트워크 기기에서 접속 허용 (웹 화면)")
@@ -107,8 +127,12 @@ def main():
 
     config.ensure_dirs()
     if not (a.lan or a.web):
-        from fairy import desktop
-        sys.exit(desktop.main([sys.argv[0]], start_hidden=a.no_browser))
+        try:
+            from fairy import desktop
+            code = desktop.main([sys.argv[0]], start_hidden=a.no_browser)
+        except Exception:
+            code = fail()
+        sys.exit(code)
     import uvicorn
     if sys.stdout is None or sys.stderr is None:  # 창 없이 실행(pythonw)될 때는 로그 파일로 보낸다
         sys.stdout = sys.stderr = open(config.STATE / "fairy.log", "a", encoding="utf-8", buffering=1)

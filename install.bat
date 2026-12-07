@@ -22,6 +22,8 @@ if not defined PY (
 )
 
 echo   [1/4] 파일 복사
+taskkill /F /FI "WINDOWTITLE eq Fairy" >nul 2>nul
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*.exe' -and $_.CommandLine -like '*run.py*' -and $_.ExecutablePath -like '*\Fairy\*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>nul
 robocopy "%SRC%." "%DEST%" /E /XD .venv .git __pycache__ .pytest_cache /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 ( echo   [중단] 파일 복사에 실패했습니다. & pause & exit /b 1 )
 
@@ -30,19 +32,21 @@ if not exist "%DEST%\.venv\Scripts\python.exe" ( %PY% -m venv "%DEST%\.venv" )
 if not exist "%DEST%\.venv\Scripts\python.exe" ( echo   [중단] 가상 환경을 만들지 못했습니다. & pause & exit /b 1 )
 "%DEST%\.venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%DEST%\requirements.txt"
 if errorlevel 1 ( echo   [중단] 패키지 설치에 실패했습니다. 인터넷 연결을 확인해 주세요. & pause & exit /b 1 )
+"%DEST%\.venv\Scripts\python.exe" -c "import PySide6, faster_whisper, sounddevice, edge_tts, anthropic"
+if errorlevel 1 ( echo   [중단] 부품 확인에 실패했습니다. 위 오류 내용을 알려 주세요. & pause & exit /b 1 )
 
 echo   [3/4] 바탕 화면 바로 가기
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([IO.Path]::Combine([Environment]::GetFolderPath('Desktop'),'Fairy.lnk')); $s.TargetPath=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy\.venv\Scripts\pythonw.exe'); $s.Arguments='run.py'; $s.WorkingDirectory=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy'); $s.Description='Fairy'; $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([IO.Path]::Combine([Environment]::GetFolderPath('Desktop'),'Fairy.lnk')); $d=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy'); $s.TargetPath=[IO.Path]::Combine($env:WINDIR,'System32\wscript.exe'); $s.Arguments='\"'+[IO.Path]::Combine($d,'Fairy.vbs')+'\"'; $s.WorkingDirectory=$d; $s.IconLocation=[IO.Path]::Combine($d,'fairy.ico'); $s.Description='Fairy'; $s.Save()"
 
 echo   [4/4] 자동 실행
 choice /C YN /N /M "  PC 를 켤 때 Fairy 를 자동으로 시작할까요? (Y/N) "
 if errorlevel 2 goto done
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([IO.Path]::Combine([Environment]::GetFolderPath('Startup'),'Fairy.lnk')); $s.TargetPath=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy\.venv\Scripts\pythonw.exe'); $s.Arguments='run.py --no-browser'; $s.WorkingDirectory=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy'); $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([IO.Path]::Combine([Environment]::GetFolderPath('Startup'),'Fairy.lnk')); $d=[IO.Path]::Combine($env:LOCALAPPDATA,'Fairy'); $s.TargetPath=[IO.Path]::Combine($env:WINDIR,'System32\wscript.exe'); $s.Arguments='\"'+[IO.Path]::Combine($d,'Fairy.vbs')+'\" --no-browser'; $s.WorkingDirectory=$d; $s.IconLocation=[IO.Path]::Combine($d,'fairy.ico'); $s.Save()"
 
 :done
 echo.
 echo   설치가 끝났습니다. 바탕 화면의 Fairy 아이콘으로 실행합니다.
 echo   지금 Fairy 를 시작합니다...
-start "" /D "%DEST%" "%DEST%\.venv\Scripts\pythonw.exe" run.py
+wscript.exe "%DEST%\Fairy.vbs"
 timeout /t 4 >nul
 endlocal
