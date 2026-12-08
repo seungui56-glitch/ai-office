@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -17,7 +16,7 @@ import org.json.JSONObject;
  * 휴대폰 가계부 (PC 없이 혼자 동작).
  *   쓸 수 있는 돈 = 월급 − 대출 상환 − 구독료 − 비상금(기본 10만원)
  *   남은 돈     = 쓸 수 있는 돈 − 이번 기간(월급날~다음 월급날)에 결제한 돈
- * 결제는 카드사·토스·문자 알림을 읽어 감지하고, 결제마다 남은 돈을 휴대폰 알림으로 알려 준다.
+ * 결제는 자동화 앱(MacroDroid 등)이 넘겨주는 카드사·토스·문자 알림으로 감지하고, 결제마다 남은 돈을 휴대폰 알림으로 알려 준다.
  */
 public final class Budget {
     private Budget() {}
@@ -123,7 +122,7 @@ public final class Budget {
             r.put("cfg", cfg).put("salary", salary).put("loans", loans).put("subs", subs).put("emergency", emergency)
              .put("usable", usable).put("spent", spent).put("remaining", remaining).put("perDay", remaining > 0 ? remaining / days : 0)
              .put("days", days).put("start", p[0]).put("end", p[1]).put("level", level).put("pays", list)
-             .put("listening", listening(c));
+             .put("lastIn", prefs(c).getLong("lastIn", 0));
         } catch (Exception ignored) {}
         return r;
     }
@@ -137,10 +136,8 @@ public final class Budget {
             + ", 비상금 " + Money.won(s.optLong("emergency")) + " 제외.";
     }
 
-    static boolean listening(Context c) {
-        String on = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
-        return on != null && on.contains(c.getPackageName());
-    }
+    /** 자동화 앱이 알림을 넘겨준 마지막 때 (연결이 살아 있는지 화면에 보여 주기용) */
+    static void heard(Context c) { prefs(c).edit().putLong("lastIn", System.currentTimeMillis()).apply(); changed(); }
 
     static boolean dirty(Context c) { return prefs(c).getBoolean("dirty", false); }
     static void clean(Context c) { prefs(c).edit().putBoolean("dirty", false).apply(); }

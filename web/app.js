@@ -428,7 +428,7 @@ function connect() {
 }
 
 // ── 휴대폰 앱 업데이트: 본체가 새 앱을 갖고 있으면 알려 주고, 누르면 앱이 직접 받아 설치한다 ──
-const APK_CODE = 6;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
+const APK_CODE = 7;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
 function checkApp() {
   if (!APP) return;
   const have = APP.version ? +APP.version() : 1;
@@ -437,7 +437,7 @@ function checkApp() {
   if (!APP.update) $('#appupd-t').textContent = '앱 새 버전이 있습니다. 이번 한 번만 휴대폰 브라우저(Chrome)에서 ' + location.origin + '/fairy.apk 를 열어 설치해 주세요. 다음부터는 앱 안에서 바로 업데이트됩니다.';
 }
 $('#appupd-b').addEventListener('click', () => {
-  if (APP && APP.update) { APP.update(location.origin + '/fairy.apk'); $('#appupd-t').textContent = '내려받는 중… 설치 화면이 뜨면 "설치"를 누르세요'; }
+  if (APP && APP.update) { APP.update(location.origin + '/fairy.apk'); $('#appupd-t').textContent = '브라우저에서 새 앱을 받습니다. 다 받으면 알림에서 열어 "업데이트"를 누르세요'; }
   else if (navigator.clipboard) navigator.clipboard.writeText(location.origin + '/fairy.apk').then(() => { $('#appupd-t').textContent = '주소를 복사했습니다. Chrome에 붙여 넣어 여세요.'; });
 });
 $('#appupd-x').addEventListener('click', () => { $('#appupd').hidden = true; LS('apk-skip', String(APK_CODE)); });

@@ -1,5 +1,5 @@
 {
- "version": "2.8.2",
+ "version": "2.8.3",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "6a388cc2decd5067e7d25f9e5cf88da692de41e27e8c05d334b18ee6926dc3a2",
-   "n": 20151
+   "h": "07e4c033e3036b8d7d3892ca95eed3df3e434895d96c214dfd6703ffe480c07d",
+   "n": 20734
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "d7afe677e8373779dce1ac5b31d46c39d489b19234061dbbc1b4ab96a57e9884",
+   "h": "88ff55a9e9bd9bbe4eecd303380c5d380be03edfc2939407d2d7c30aab8a9829",
    "n": 22
   },
   {
@@ -228,8 +228,8 @@
   },
   {
    "p": "web/app.js",
-   "h": "44893a21c00ac9760e0b583b4fcb10a396c1a2fb5d250a624c35c84d09f85fb7",
-   "n": 36713
+   "h": "4a3b23a145564bb49441320fd0195a5f11f1fc4c953ef64cd8639406940ba4ed",
+   "n": 36753
   },
   {
    "p": "web/brain.js",
@@ -243,8 +243,8 @@
   },
   {
    "p": "web/fairy.apk",
-   "h": "3d7d50808a00ad613534171e6a057f1e53c3689fab3d28c10c7e24f47d6c539c",
-   "n": 66103
+   "h": "8775770c05bed38b6e2957840a95223ec31d36fd6905847711827a909f7dd315",
+   "n": 62007
   },
   {
    "p": "web/icon.svg",

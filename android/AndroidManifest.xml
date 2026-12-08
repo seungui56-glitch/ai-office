@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.fairy.app" android:versionCode="6" android:versionName="4.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.fairy.app" android:versionCode="7" android:versionName="5.0">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
   <uses-permission android:name="android.permission.INTERNET" />
-  <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <queries>
     <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
@@ -15,8 +13,9 @@
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" android:windowSoftInputMode="adjustResize">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
-    <service android:name=".FairyListener" android:label="Fairy 가계부 (결제 알림 읽기)" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-      <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
-    </service>
+    <!-- 자동화 앱(MacroDroid·Tasker)이 카드 결제 알림을 넘겨주는 곳. Fairy 자신은 알림을 읽지 않는다 -->
+    <receiver android:name=".PayReceiver" android:exported="true">
+      <intent-filter><action android:name="com.fairy.app.PAY" /></intent-filter>
+    </receiver>
   </application>
 </manifest>

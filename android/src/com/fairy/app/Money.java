@@ -37,10 +37,13 @@ public final class Money {
     }
 
     /** 알림 한 건 → 결제 (아니면 null). 금융 앱이 아닌 곳(문자, 카카오톡 알림톡)은 '카드' 같은 말이 같이 있어야 결제로 본다. */
-    public static Pay parse(String pkg, String title, String text) {
+    public static Pay parse(String pkg, String title, String text) { return parse(pkg, title, text, false); }
+
+    /** trusted: 자동화 앱이 카드사 알림만 골라 넘겨준 것 (앱 이름이 무엇이든 금융 알림으로 본다) */
+    public static Pay parse(String pkg, String title, String text, boolean trusted) {
         String all = ((title == null ? "" : title) + " " + (text == null ? "" : text)).replaceAll("\\s+", " ").trim();
         if (all.length() < 4 || !SPEND.matcher(all).find()) return null;
-        boolean fin = financeApp(pkg);
+        boolean fin = trusted || financeApp(pkg);
         if (!fin && !CARD.matcher(all).find()) return null;
         boolean cancel = CANCEL.matcher(all).find();
         if (cancel ? CANCEL_SKIP.matcher(all).find() : SKIP.matcher(all).find()) return null;
