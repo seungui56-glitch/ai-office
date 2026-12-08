@@ -428,7 +428,7 @@ function connect() {
 }
 
 // ── 휴대폰 앱 업데이트: 본체가 새 앱을 갖고 있으면 알려 주고, 누르면 앱이 직접 받아 설치한다 ──
-const APK_CODE = 4;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
+const APK_CODE = 5;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
 function checkApp() {
   if (!APP) return;
   const have = APP.version ? +APP.version() : 1;

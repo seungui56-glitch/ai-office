@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private static final Pattern ID = Pattern.compile("^[a-z0-9가-힣_-]{6,30}$");
     private static final Pattern TUNNEL = Pattern.compile("^https://[a-z0-9-]+\\.(trycloudflare\\.com|lhr\\.life)$");
     private static final int LISTEN = 7, MIC = 8, UNKNOWN = 9, NOTI = 10;
-    private static final int APP_VERSION = 4;                 // AndroidManifest.xml 의 versionCode 와 같게
+    private static final int APP_VERSION = 5;                 // AndroidManifest.xml 의 versionCode 와 같게
     private static final String INSTALLED = "com.fairy.app.INSTALLED";
     static final String SHOW_BUDGET = "com.fairy.app.BUDGET";
     private static final String LOCAL = "file:///android_asset/local.html";

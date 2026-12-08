@@ -1,5 +1,5 @@
 {
- "version": "2.8.0",
+ "version": "2.8.1",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "cfa8a6dc2f506faaa2408a5a25d1387fd5908829c51925109d05c33f0fddbc38",
+   "h": "1d5adcf614de56adc67825d90c5b544384b733b097b564be6880de99865f22f4",
    "n": 22
   },
   {
@@ -228,7 +228,7 @@
   },
   {
    "p": "web/app.js",
-   "h": "c2baea30c49e7c3f54ed8d423098d2cad5c0a59a0169fb4ca3eed5eb127fefa6",
+   "h": "b485434372609e8bd3fe4ec6f31105c778ce996caec7e00ffbbdff680a2e5c77",
    "n": 36713
   },
   {
@@ -243,7 +243,7 @@
   },
   {
    "p": "web/fairy.apk",
-   "h": "892c1f6f5ecd4ab26ad8118ca658b4ae57687671002225cde6fb7f28c35ce06c",
+   "h": "a06cc973d464c8ab36e54e7e62389356969a55a7cd715787724fd15628debeaa",
    "n": 66103
   },
   {
