@@ -428,7 +428,7 @@ function connect() {
 }
 
 // ── 휴대폰 앱 업데이트: 본체가 새 앱을 갖고 있으면 알려 주고, 누르면 앱이 직접 받아 설치한다 ──
-const APK_CODE = 3;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
+const APK_CODE = 4;                                           // android/AndroidManifest.xml 의 versionCode 와 같아야 한다
 function checkApp() {
   if (!APP) return;
   const have = APP.version ? +APP.version() : 1;
@@ -441,6 +441,20 @@ $('#appupd-b').addEventListener('click', () => {
   else if (navigator.clipboard) navigator.clipboard.writeText(location.origin + '/fairy.apk').then(() => { $('#appupd-t').textContent = '주소를 복사했습니다. Chrome에 붙여 넣어 여세요.'; });
 });
 $('#appupd-x').addEventListener('click', () => { $('#appupd').hidden = true; LS('apk-skip', String(APK_CODE)); });
+// ── 휴대폰 앱 4.0+: 휴대폰 단독 화면(가계부·단독 대화)으로 가는 버튼, 남은 돈을 같이 보여 준다 ──
+function phoneChip() {
+  if (!APP || !APP.local || !APP.budget) return;
+  const b = document.createElement('button');
+  b.id = 'phone'; b.title = '휴대폰 가계부·단독 대화';
+  const draw = () => {
+    try { const s = JSON.parse(APP.budget()); b.textContent = s.level && s.level !== 'unset' ? '💳 ' + Math.round(s.remaining).toLocaleString('ko-KR') + '원' : '💳 가계부'; b.className = s.level || ''; }
+    catch { b.textContent = '💳 가계부'; }
+  };
+  draw(); setInterval(draw, 60000);
+  b.addEventListener('click', () => APP.local());
+  document.querySelector('header').insertBefore(b, $('#clock'));
+}
+phoneChip();
 window.fairyUpdate = (msg) => { $('#appupd').hidden = false; $('#appupd-t').textContent = msg; };
 
 // ── 시작 ──

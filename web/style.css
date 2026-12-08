@@ -147,3 +147,5 @@ body.dock #brain { opacity: 0; }
 #appupd span { flex: 1; }
 #appupd button { border: 0; border-radius: 10px; padding: 6px 12px; background: #7dffd9; color: #04203a; font-weight: 600; }
 #appupd #appupd-x { background: transparent; color: #c8d6ff; padding: 6px; }
+#phone { background: none; border: 1px solid rgba(255,255,255,.18); color: inherit; border-radius: 99px; padding: 4px 10px; font-size: 12px; margin-right: 10px; white-space: nowrap; }
+#phone.low { color: #ffb547; border-color: #ffb547; } #phone.over, #phone.broke { color: #ff6b5a; border-color: #ff6b5a; }

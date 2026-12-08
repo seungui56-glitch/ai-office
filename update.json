@@ -1,5 +1,5 @@
 {
- "version": "2.7.2",
+ "version": "2.8.0",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -8,8 +8,8 @@
   },
   {
    "p": "README.md",
-   "h": "129d3d3ae7c6dc759d21754fe1bb8573e2ac0ee4e235e6965efa92ee293d61aa",
-   "n": 18149
+   "h": "6a388cc2decd5067e7d25f9e5cf88da692de41e27e8c05d334b18ee6926dc3a2",
+   "n": 20151
   },
   {
    "p": "debug.bat",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "1f558baef8962afacfcc395ef0459d098624ce58f1b349ad6d78a061cfb168a0",
+   "h": "cfa8a6dc2f506faaa2408a5a25d1387fd5908829c51925109d05c33f0fddbc38",
    "n": 22
   },
   {
@@ -128,8 +128,8 @@
   },
   {
    "p": "fairy/server.py",
-   "h": "8d635dea86cef0b6891fddbdbc682ad59ba1dd801b30640e458f1fc387f95699",
-   "n": 17684
+   "h": "8b8ae62a23efa31b4ce9399b5bf6c726be8890dcbfda6f2ac52a1353818f8c23",
+   "n": 20252
   },
   {
    "p": "fairy/skills.py",
@@ -228,8 +228,8 @@
   },
   {
    "p": "web/app.js",
-   "h": "8deab2eab54c1c88224e1fe4a41e22aed7b820efc973dc1c1134f8ed11145bfa",
-   "n": 35932
+   "h": "c2baea30c49e7c3f54ed8d423098d2cad5c0a59a0169fb4ca3eed5eb127fefa6",
+   "n": 36713
   },
   {
    "p": "web/brain.js",
@@ -243,8 +243,8 @@
   },
   {
    "p": "web/fairy.apk",
-   "h": "fb758c167e0e8d020c1fb83c981b3c0301688d5e7723e7c5c42c8ffb9e6e65a8",
-   "n": 45560
+   "h": "892c1f6f5ecd4ab26ad8118ca658b4ae57687671002225cde6fb7f28c35ce06c",
+   "n": 66103
   },
   {
    "p": "web/icon.svg",
@@ -263,8 +263,8 @@
   },
   {
    "p": "web/style.css",
-   "h": "72586cb662b9b6f67eec4e24ea06e9096c7065317b7b421c9512268aae9d6bb9",
-   "n": 11974
+   "h": "2795acf9e3c509b5082b0b373d98c0d640be782ae09d4b049596194f43633cdb",
+   "n": 12281
   }
  ]
 }

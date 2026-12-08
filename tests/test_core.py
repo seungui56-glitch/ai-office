@@ -343,7 +343,7 @@ def test_satellite_follows_main_update(monkeypatch, tmp_path):
 
 def test_shared_chat_history(monkeypatch):
     """어느 기기에서 나눈 대화든 본체에 쌓이고, 놓친 기기는 /api/history 로 채운다. 화면이 없을 때는 알림만 모아 둔다."""
-    import json, urllib.request
+    import json, urllib.request, urllib.error
     from fairy import hub
     config.update_settings({"link": True, "link_port": 0, "remote": False})
     hub.apply_remote()
@@ -362,6 +362,24 @@ def test_shared_chat_history(monkeypatch):
     assert h["ok"] and h["app"] == "Fairy" and set(h) == {"ok", "app", "version"}
     from fairy import tailnet
     assert tailnet.in_tailnet("100.101.2.3") and tailnet.in_tailnet("100.127.255.1") and not tailnet.in_tailnet("100.128.0.1") and not tailnet.in_tailnet("192.168.0.2")
+
+    # 휴대폰 단독 모드에서 생긴 대화·가계부가 PC가 켜지면 넘어온다 (같은 것을 다시 보내도 한 번만)
+    sync = {"chats": [{"id": "ph-1", "me": "이번 달 얼마 남았어", "say": "마스터, 383,000원 남았습니다."}],
+            "budget": {"level": "low", "salary": 3000000, "loans": 350000, "subs": 17000, "emergency": 100000, "usable": 2533000, "spent": 2150000,
+                       "remaining": 383000, "perDay": 22529, "days": 17, "cfg": {"loans": [{"n": "토스 신용대출", "a": 350000}], "subs": [{"n": "넷플릭스", "a": 17000}]},
+                       "pays": [{"t": 1765170000000, "a": 12500, "x": False, "m": "신한카드 승인 12,500원 스타벅스", "sub": ""}]}}
+    req = lambda h: urllib.request.Request(base + "/api/phone/sync", data=json.dumps(sync).encode(), headers={"Content-Type": "application/json", **h})
+    try:
+        urllib.request.urlopen(req({"cf-ray": "x"})); assert False, "키 없이 받으면 안 된다"
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    for _ in range(2):
+        r = json.loads(urllib.request.urlopen(req({"cf-ray": "x", "X-Fairy-Key": config.access_key()})).read())
+    assert r == {"ok": True, "chats": 0}
+    hist = json.loads(urllib.request.urlopen(base + "/api/history").read())
+    assert [h["me"] for h in hist if h["cid"] == "ph-1"] == ["이번 달 얼마 남았어"] and hist[-1]["dev"] == "휴대폰 (단독)"
+    note = (config.VAULT / "Fairy" / "가계부.md").read_text(encoding="utf-8")
+    assert "남은 돈: 383,000원" in note and "토스 신용대출 350,000원" in note and "스타벅스" in note
     config.update_settings({"link": False}); hub.apply_remote()
 
 

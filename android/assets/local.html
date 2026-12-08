@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fairy</title>
+<style>
+:root { --bg: #040f33; --card: #0b1b4d; --line: #1b2d66; --text: #e8eeff; --dim: #8fa0cc; --acc: #5fd0ff; --warn: #ffb547; --bad: #ff6b5a; --ok: #5be3a0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Noto Sans KR", sans-serif; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.brand { font-weight: 700; letter-spacing: .3em; font-size: 13px; flex: 1; }
+.brand small { letter-spacing: .02em; font-weight: 400; color: var(--dim); margin-left: 8px; }
+#pc { font-size: 12px; padding: 5px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); background: none; }
+#pc.up { color: var(--bg); background: var(--ok); border-color: var(--ok); font-weight: 600; }
+#note { margin: 0 16px 6px; font-size: 12.5px; color: var(--dim); }
+nav { display: flex; margin: 0 12px; border-bottom: 1px solid var(--line); }
+nav button { flex: 1; background: none; border: 0; color: var(--dim); padding: 10px 0; font-size: 14px; border-bottom: 2px solid transparent; }
+nav button.on { color: var(--text); border-color: var(--acc); }
+main { flex: 1; overflow: auto; padding: 12px 14px 20px; }
+section[hidden], #ask[hidden] { display: none !important; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.big { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+.dim { color: var(--dim); font-size: 13px; }
+.bar { height: 8px; background: var(--line); border-radius: 9px; overflow: hidden; margin: 10px 0 6px; }
+.bar i { display: block; height: 100%; background: var(--acc); width: 0; transition: width .5s; }
+.low .big { color: var(--warn); } .low .bar i { background: var(--warn); }
+.over .big, .broke .big { color: var(--bad); } .over .bar i, .broke .bar i { background: var(--bad); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 13px; margin-top: 8px; }
+.grid b { font-weight: 600; text-align: right; }
+.pay { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.pay:first-child { border-top: 0; }
+.pay .m { flex: 1; min-width: 0; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pay .a { font-weight: 600; white-space: nowrap; }
+.pay .a.x { color: var(--ok); } .pay .a.s { color: var(--dim); text-decoration: line-through; }
+.pay button { background: none; border: 0; color: var(--dim); font-size: 16px; padding: 2px 6px; }
+label { display: block; font-size: 13px; color: var(--dim); margin: 10px 0 4px; }
+input, select, textarea { width: 100%; background: #07143d; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }
+textarea { min-height: 84px; resize: vertical; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+.btn { background: var(--acc); color: var(--bg); border: 0; border-radius: 10px; padding: 11px 14px; font-weight: 600; font-size: 14px; }
+.btn.ghost { background: none; color: var(--acc); border: 1px solid var(--line); }
+.alert { border-color: var(--warn); }
+.alert b { color: var(--warn); }
+#msgs { display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; }
+.msg.me { align-self: flex-end; background: #17327a; }
+.msg.fairy { align-self: flex-start; background: var(--card); border: 1px solid var(--line); }
+.msg.err { color: var(--bad); }
+.msg small { display: block; color: var(--dim); font-size: 11px; margin-top: 3px; }
+#ask { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+#ask input { flex: 1; }
+#ask button { width: 46px; border-radius: 12px; border: 0; background: var(--card); color: var(--text); font-size: 18px; }
+#ask button.send { background: var(--acc); color: var(--bg); }
+.empty { color: var(--dim); text-align: center; padding: 30px 10px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">FAIRY<small>휴대폰</small></div>
+  <button id="pc">본체 확인 중…</button>
+</header>
+<div id="note"></div>
+<nav>
+  <button data-tab="chat" class="on">대화</button>
+  <button data-tab="money">가계부</button>
+  <button data-tab="set">설정</button>
+</nav>
+<main>
+  <section id="t-chat">
+    <div id="msgs"></div>
+  </section>
+
+  <section id="t-money" hidden>
+    <div id="mcard" class="card">
+      <div class="dim" id="mperiod">이번 기간 남은 돈</div>
+      <div class="big" id="mleft">—</div>
+      <div class="bar"><i id="mbar"></i></div>
+      <div class="dim" id="mday"></div>
+      <div class="grid">
+        <span>월급</span><b id="g-sal"></b>
+        <span>대출 상환</span><b id="g-loan"></b>
+        <span>구독료</span><b id="g-sub"></b>
+        <span>비상금 (제외)</span><b id="g-em"></b>
+        <span>쓸 수 있는 돈</span><b id="g-use"></b>
+        <span>이번 기간 결제</span><b id="g-spent"></b>
+      </div>
+    </div>
+    <div class="card alert" id="listen" hidden>
+      <b>결제 알림 읽기가 꺼져 있습니다</b>
+      <div class="dim" style="margin:6px 0 10px">카드사·토스·문자 결제 알림을 읽어야 결제할 때마다 남은 돈을 알려 드릴 수 있습니다. 알림 내용은 휴대폰 밖으로 나가지 않습니다.</div>
+      <div class="row"><button class="btn" id="b-listen">켜기</button><button class="btn ghost" id="b-info">회색이라 안 켜질 때</button></div>
+      <div class="dim" id="restrict" hidden style="margin-top:8px">앱 정보 화면 오른쪽 위 ⋮ → <b>제한된 설정 허용</b>을 누른 뒤 다시 '켜기'를 눌러 주십시오.</div>
+    </div>
+    <div class="card">
+      <div class="row" style="align-items:center"><b style="flex:1">결제 내역</b></div>
+      <div class="row" style="margin:10px 0 4px"><input id="add-a" inputmode="numeric" placeholder="금액"><input id="add-m" placeholder="어디서 (선택)"><button class="btn" id="b-add" style="flex:0 0 auto">추가</button></div>
+      <div class="dim">현금 등 알림이 없는 지출은 직접 넣으세요. 잘못 잡힌 결제는 ✕로 지웁니다.</div>
+      <div id="plist" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section id="t-set" hidden>
+    <div class="card">
+      <b>가계부</b>
+      <div class="row"><div><label>월급 (원)</label><input id="s-sal" inputmode="numeric"></div><div><label>월급날 (일)</label><input id="s-day" inputmode="numeric"></div></div>
+      <label>비상금 — 쓸 수 있는 돈에서 빼 둘 금액 (원)</label><input id="s-em" inputmode="numeric">
+      <label>대출 상환·고정 지출 (한 줄에 하나: 이름 금액)</label><textarea id="s-loan" placeholder="토스 신용대출 350000&#10;월세 500000"></textarea>
+      <label>구독 (한 줄에 하나: 이름 금액) — 이 이름이 들어간 결제는 두 번 세지 않습니다</label><textarea id="s-sub" placeholder="넷플릭스 17000&#10;유튜브 프리미엄 14900"></textarea>
+      <div class="row" style="margin-top:12px"><button class="btn" id="b-save">저장</button><button class="btn ghost" id="b-test">시험 알림</button></div>
+      <div class="dim" id="s-msg" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <b>휴대폰 단독 대화 (Claude)</b>
+      <div class="dim" style="margin-top:4px">PC가 꺼져 있어도 휴대폰이 Claude와 바로 대화합니다. 사용료는 API 키의 계정으로 청구됩니다. 키는 이 휴대폰에만 저장됩니다.</div>
+      <label>Claude API 키</label><input id="a-key" type="password" placeholder="sk-ant-…  (바꿀 때만 입력)">
+      <label>모델</label>
+      <select id="a-model">
+        <option value="claude-opus-5-5">Opus 5.5 (가장 똑똑함)</option>
+        <option value="claude-sonnet-5-5">Sonnet 5.5 (빠르고 저렴)</option>
+        <option value="claude-haiku-5-5">Haiku 5.5 (가장 저렴)</option>
+      </select>
+      <div class="row" style="margin-top:12px"><button class="btn" id="b-ai">저장</button></div>
+      <div class="dim" id="a-msg" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <b>본체(PC) 연동</b>
+      <div class="dim" id="pc-info" style="margin-top:4px"></div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" id="b-setup">본체 주소·접속 키</button><button class="btn ghost" id="b-open">본체 화면 열기</button></div>
+    </div>
+  </section>
+</main>
+<div id="ask">
+  <button id="mic" aria-label="말하기">🎙</button>
+  <input id="text" placeholder="Fairy에게 말하기" enterkeyhint="send">
+  <button id="send" class="send" aria-label="보내기">➤</button>
+</div>
+
+<script>
+const A = window.FairyApp;
+const $ = (s) => document.querySelector(s);
+const won = (v) => (v < 0 ? '-' : '') + Math.abs(Math.round(v)).toLocaleString('ko-KR') + '원';
+const num = (s) => +String(s || '').replace(/[^0-9]/g, '') || 0;
+let tab = 'chat', voice = false, waiting = false;
+
+function showTab(t) {
+  tab = t;
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  ['chat', 'money', 'set'].forEach((x) => { $('#t-' + x).hidden = x !== t; });
+  $('#ask').hidden = t !== 'chat';
+  if (t === 'money') drawMoney();
+  if (t === 'set') fillSettings();
+}
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// ── 본체 상태 ──
+function pcChanged() {
+  const s = JSON.parse(A.pcState());
+  const pc = $('#pc');
+  pc.classList.toggle('up', !!s.up);
+  pc.textContent = s.up ? '본체 켜짐 · 열기' : (s.target ? '본체 꺼짐' : '본체 미연결');
+  $('#note').textContent = s.up ? '본체가 켜졌습니다. 휴대폰에서 나눈 대화와 가계부를 본체로 넘겼습니다.' : (s.reason || '휴대폰 단독 모드 — PC가 켜지면 자동으로 연동합니다.');
+  $('#pc-info').textContent = (s.target ? '본체: ' + s.target : '아직 본체를 연결하지 않았습니다.') + (s.up ? ' — 연결됨' : ' — 닿지 않음') + ' · 앱 ' + s.version + '.0';
+  if (s.tab) showTab(s.tab);
+}
+$('#pc').addEventListener('click', () => A.openPC());
+$('#b-open').addEventListener('click', () => A.openPC());
+$('#b-setup').addEventListener('click', () => A.setup());
+
+// ── 대화 ──
+function addMsg(who, text, sub) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + who;
+  d.textContent = text;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; d.appendChild(s); }
+  $('#msgs').appendChild(d);
+  d.scrollIntoView({ block: 'end' });
+  return d;
+}
+function loadChat() {
+  const log = JSON.parse(A.chatLog());
+  $('#msgs').innerHTML = '';
+  if (!log.length) {
+    const ai = JSON.parse(A.aiState());
+    const e = document.createElement('div'); e.className = 'empty';
+    e.textContent = ai.ready ? '마스터, PC 없이도 여기서 말씀하실 수 있습니다. "이번 달 얼마 남았어?"처럼 물어보셔도 됩니다.'
+                             : '휴대폰 단독 대화를 쓰려면 설정 탭에서 Claude API 키를 넣어 주십시오. 가계부와 지출 알림은 키 없이도 동작합니다.';
+    $('#msgs').appendChild(e);
+  }
+  log.slice(-30).forEach((m) => {
+    const t = new Date(m.t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    addMsg('me', m.me, t); addMsg('fairy', m.say, m.synced ? '본체에 기록됨' : '');
+  });
+}
+function send(text) {
+  text = (text || '').trim();
+  if (!text || waiting) return;
+  $('#text').value = '';
+  const e = document.querySelector('#msgs .empty'); if (e) e.remove();
+  addMsg('me', text);
+  waiting = addMsg('fairy', '…');
+  A.ask(text);
+}
+window.onAnswer = (text, ok) => {
+  if (waiting) waiting.remove();
+  waiting = false;
+  addMsg('fairy', text).classList.toggle('err', !ok);
+  if (ok && voice && A.speak) A.speak(text.replace(/[*#`_>]/g, ''), 1.0, 1.0);
+  voice = false;
+};
+$('#send').addEventListener('click', () => send($('#text').value));
+$('#text').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#send').click(); } });
+$('#mic').addEventListener('click', () => { if (A.stop) A.stop(); A.listen(); });
+window.fairyHeard = (t) => { if (t) { voice = true; $('#text').value = t; $('#send').click(); } };
+window.fairySpoke = () => {};
+
+// ── 가계부 ──
+function drawMoney() {
+  const s = JSON.parse(A.budget());
+  const card = $('#mcard');
+  card.className = 'card ' + (s.level || '');
+  const fmt = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+  if (s.level === 'unset') {
+    $('#mleft').textContent = '설정 필요';
+    $('#mday').textContent = '설정 탭에서 월급·월급날·대출·구독을 한 번 넣어 주십시오.';
+  } else {
+    $('#mperiod').textContent = fmt(s.start) + ' ~ ' + fmt(s.end - 1) + ' 남은 돈';
+    $('#mleft').textContent = won(s.remaining);
+    $('#mday').textContent = s.level === 'broke' ? '비상금까지 ' + won(-(s.remaining + s.emergency)) + ' 넘었습니다'
+      : s.level === 'over' ? '쓸 수 있는 돈을 넘어 비상금에서 쓰는 중 (비상금 ' + won(s.remaining + s.emergency) + ' 남음)'
+      : s.days + '일 남음 · 하루 ' + won(s.perDay) + ' 이내';
+  }
+  $('#mbar').style.width = s.usable > 0 ? Math.max(0, Math.min(100, s.spent / s.usable * 100)) + '%' : '0';
+  $('#g-sal').textContent = won(s.salary || 0); $('#g-loan').textContent = won(s.loans || 0); $('#g-sub').textContent = won(s.subs || 0);
+  $('#g-em').textContent = won(s.emergency || 0); $('#g-use').textContent = won(s.usable || 0); $('#g-spent').textContent = won(s.spent || 0);
+  $('#listen').hidden = !!s.listening;
+  const list = $('#plist'); list.innerHTML = '';
+  (s.pays || []).forEach((p) => {
+    const r = document.createElement('div'); r.className = 'pay';
+    const when = new Date(p.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    const m = document.createElement('div'); m.className = 'm'; m.textContent = when + ' · ' + (p.sub ? '구독(' + p.sub + ') · ' : '') + p.m;
+    const a = document.createElement('div'); a.className = 'a' + (p.x ? ' x' : '') + (p.sub ? ' s' : ''); a.textContent = (p.x ? '+' : '') + won(p.a);
+    const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', '지우기');
+    x.addEventListener('click', () => { if (confirm(won(p.a) + ' 기록을 지울까요?')) A.payDel(p.id); });
+    r.append(m, a, x); list.appendChild(r);
+  });
+  if (!(s.pays || []).length) list.innerHTML = '<div class="empty">이번 기간 결제가 아직 없습니다.</div>';
+}
+window.budgetChanged = () => { if (tab === 'money') drawMoney(); };
+$('#b-listen').addEventListener('click', () => { $('#restrict').hidden = false; A.notifOpen(); });
+$('#b-info').addEventListener('click', () => { $('#restrict').hidden = false; A.appInfo(); });
+$('#b-add').addEventListener('click', () => {
+  const a = num($('#add-a').value); if (!a) return;
+  A.payAdd(String(a), $('#add-m').value.trim()); $('#add-a').value = ''; $('#add-m').value = '';
+});
+
+// ── 설정 ──
+const lines = (arr) => (arr || []).map((x) => x.n + ' ' + x.a).join('\n');
+const parseLines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const m = l.match(/^(.*?)[\s:]+([\d,]+)\s*원?$/); return m ? { n: m[1].trim(), a: num(m[2]) } : null;
+}).filter((x) => x && x.n && x.a);
+function fillSettings() {
+  const c = JSON.parse(A.budget()).cfg || {};
+  $('#s-sal').value = c.salary ? c.salary.toLocaleString('ko-KR') : '';
+  $('#s-day').value = c.payday || 25;
+  $('#s-em').value = (c.emergency === undefined ? 100000 : c.emergency).toLocaleString('ko-KR');
+  $('#s-loan').value = lines(c.loans); $('#s-sub').value = lines(c.subs);
+  const ai = JSON.parse(A.aiState());
+  $('#a-model').value = ai.model || 'claude-opus-5-5';
+  $('#a-msg').textContent = ai.ready ? 'API 키가 저장되어 있습니다.' : 'API 키가 없습니다 (console.anthropic.com 에서 만들 수 있습니다).';
+}
+$('#b-save').addEventListener('click', () => {
+  const cfg = { salary: num($('#s-sal').value), payday: num($('#s-day').value) || 25, emergency: num($('#s-em').value),
+                loans: parseLines($('#s-loan').value), subs: parseLines($('#s-sub').value) };
+  const err = A.budgetSave(JSON.stringify(cfg));
+  const s = JSON.parse(A.budget());
+  $('#s-msg').textContent = err || ('저장했습니다. 이번 기간 쓸 수 있는 돈은 ' + won(s.usable) + '입니다.');
+  fillSettings();
+});
+$('#b-test').addEventListener('click', () => { A.testAlert(); $('#s-msg').textContent = '알림이 안 오면 휴대폰 설정에서 Fairy 알림을 허용해 주십시오.'; });
+$('#b-ai').addEventListener('click', () => {
+  A.aiSave($('#a-key').value.trim(), $('#a-model').value); $('#a-key').value = ''; fillSettings(); loadChat();
+});
+
+pcChanged(); loadChat();
+if (tab === 'chat' && !JSON.parse(A.budget()).listening && JSON.parse(A.budget()).level !== 'unset') $('#note').textContent += ' · 결제 알림 읽기가 꺼져 있습니다 (가계부 탭).';
+</script>
+</body>
+</html>

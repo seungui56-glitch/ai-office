@@ -34,6 +34,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -52,20 +53,28 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Fairy 휴대폰 앱: 본체(노트북)의 휴대폰 화면을 앱 창으로 띄우고, 말하기·듣기는 휴대폰의 음성 기능으로 한다.
- * 실행은 전부 본체에서 일어난다. 연동 아이디로 찾은 주소는 접속 키를 아는 본체인지 확인한 뒤에만 키를 보낸다.
+ * Fairy 휴대폰 앱.
+ *  · 혼자 동작 (휴대폰 단독 모드): 가계부·지출 경고(결제 알림 감지), Claude와 대화 — PC가 꺼져 있어도 된다.
+ *  · PC(본체)가 켜지면 연동: 본체 화면을 띄우고, 휴대폰에서 나눈 대화와 가계부를 본체로 넘긴다.
+ * 연동 아이디로 찾은 주소는 접속 키를 아는 본체인지 확인한 뒤에만 키를 보낸다.
  */
 public class MainActivity extends Activity {
     private static final Pattern ID = Pattern.compile("^[a-z0-9가-힣_-]{6,30}$");
     private static final Pattern TUNNEL = Pattern.compile("^https://[a-z0-9-]+\\.(trycloudflare\\.com|lhr\\.life)$");
-    private static final int LISTEN = 7, MIC = 8, UNKNOWN = 9;
-    private static final int APP_VERSION = 3;                 // AndroidManifest.xml 의 versionCode 와 같게
+    private static final int LISTEN = 7, MIC = 8, UNKNOWN = 9, NOTI = 10;
+    private static final int APP_VERSION = 4;                 // AndroidManifest.xml 의 versionCode 와 같게
     private static final String INSTALLED = "com.fairy.app.INSTALLED";
+    static final String SHOW_BUDGET = "com.fairy.app.BUDGET";
+    private static final String LOCAL = "file:///android_asset/local.html";
+    private boolean localMode = false, pcUp = false, resumed = false;
+    private String pcReason = "";
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable watch = new Runnable() { public void run() { checkPC(); ui.postDelayed(this, 30000); } };
     private SpeechRecognizer sr;
     private long lastLevel = 0;
     private String pendingUpdate = "";
     private String current = "";                               // 지금 연결하려는 본체 주소
-    private AlertDialog problem;
+    private String openTab = "";                              // 단독 화면을 열 때 먼저 보여 줄 탭 (지출 알림을 누르면 가계부)
     private WebView web;
     private SharedPreferences prefs;
     private TextToSpeech tts;
@@ -85,12 +94,15 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
-                if (!req.isForMainFrame()) return;
+                if (!req.isForMainFrame() || localMode) return;
                 if (isId(target()) && !retried) { retried = true; connect(); return; }   // 터널 주소가 바뀌었을 수 있다
-                diagnose();
+                pcUp = false;
+                showLocal("본체와 연결이 끊겨 휴대폰 단독 모드로 바꿨습니다. 본체가 켜지면 다시 연동합니다.");
             }
             @Override
-            public void onPageFinished(WebView v, String url) { if (url != null && url.startsWith("http")) retried = false; }
+            public void onPageFinished(WebView v, String url) {
+                if (url != null && url.startsWith("http")) { retried = false; localMode = false; pcUp = true; sync(); }
+            }
         });
         web.setDownloadListener(new android.webkit.DownloadListener() {     // 화면에서 앱(APK) 받기를 누르면 앱이 직접 설치한다
             public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
@@ -109,8 +121,79 @@ public class MainActivity extends Activity {
             public void onDone(String id) { js("window.fairySpoke && window.fairySpoke()"); }
             public void onError(String id) { js("window.fairySpoke && window.fairySpoke()"); }
         });
-        if (target().length() == 0) setup("본체(노트북) Fairy의 설정 → '기기 연결'에 나오는 Tailscale 주소와 접속 키를 넣어 주십시오.\n(휴대폰에도 Tailscale을 켜 두면 데이터·와이파이 어디서든 연결됩니다)");
-        else connect();
+        Budget.onChange = new Runnable() { public void run() { if (localMode) js("window.budgetChanged && budgetChanged()"); } };
+        if (SHOW_BUDGET.equals(getIntent().getAction())) openTab = "money";
+        if (SHOW_BUDGET.equals(getIntent().getAction()) || target().length() == 0) showLocal(target().length() == 0 ? "본체를 아직 연결하지 않았습니다. 설정에서 본체 주소와 접속 키를 넣으면 PC가 켜질 때 연동합니다." : "");
+        else tryPC();
+    }
+
+    // ── 휴대폰 단독 모드 ↔ 본체 연동 ──
+    private void showLocal(String reason) {
+        pcReason = reason;
+        if (localMode) { js("window.pcChanged && pcChanged()"); return; }
+        localMode = true;
+        web.loadUrl(LOCAL);
+    }
+
+    /** 본체가 켜져 있으면 본체 화면, 아니면 휴대폰 단독 화면 */
+    private void tryPC() {
+        final String t = target();
+        if (t.length() == 0) { showLocal("본체를 아직 연결하지 않았습니다."); return; }
+        if (isId(t)) { connect(); return; }
+        final String base = address(t);
+        new Thread(new Runnable() { public void run() {
+            final boolean up = alive(base);
+            final String why = up ? "" : reasonFor(base);
+            runOnUiThread(new Runnable() { public void run() {
+                pcUp = up;
+                if (up) { localMode = false; load(base); } else showLocal(why);
+            } });
+        } }).start();
+    }
+
+    private boolean alive(String base) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/health").openConnection();
+            c.setConnectTimeout(5000); c.setReadTimeout(5000);
+            return new JSONObject(Ai.read(c.getInputStream())).optBoolean("ok");
+        } catch (Exception e) { return false; }
+    }
+
+    private String base() { String t = target(); return t.length() == 0 || isId(t) ? current : address(t); }
+
+    /** 30초마다: 본체가 켜졌는지 보고, 켜져 있으면 휴대폰에서 생긴 대화·가계부를 넘긴다 */
+    private void checkPC() {
+        final String base = base();
+        if (base == null || base.length() == 0) return;
+        new Thread(new Runnable() { public void run() {
+            boolean up = alive(base);
+            boolean was = pcUp; pcUp = up;
+            if (up) syncNow(base); else if (localMode) pcReason = reasonFor(base);
+            if (localMode && up != was) js("window.pcChanged && pcChanged()");
+        } }).start();
+    }
+
+    private void sync() {
+        final String base = base();
+        if (base == null || base.length() == 0) return;
+        new Thread(new Runnable() { public void run() { syncNow(base); } }).start();
+    }
+
+    /** 휴대폰 → 본체: 단독 모드에서 나눈 대화, 가계부 요약 */
+    private synchronized void syncNow(String base) {
+        try {
+            JSONArray chats = Ai.unsynced(this);
+            if (chats.length() == 0 && !Budget.dirty(this)) return;
+            JSONObject s = Budget.summary(this); s.remove("listening");
+            JSONObject body = new JSONObject().put("chats", chats).put("budget", s);
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/phone/sync").openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(15000);
+            c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("X-Fairy-Key", key());
+            OutputStream o = c.getOutputStream(); o.write(body.toString().getBytes("UTF-8")); o.close();
+            if (c.getResponseCode() == 200) { Ai.markSynced(this, chats); Budget.clean(this); }
+        } catch (Exception ignored) {}
     }
 
     private String target() { return prefs.getString("target", ""); }
@@ -154,6 +237,75 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface
         public void stop() { if (tts != null) tts.stop(); }
+        // ── 휴대폰 단독 화면이 쓰는 기능 ──
+        @JavascriptInterface
+        public String budget() { return Budget.summary(MainActivity.this).toString(); }
+        @JavascriptInterface
+        public String budgetSave(String json) {
+            try { Budget.saveCfg(MainActivity.this, json); sync(); return ""; } catch (Exception e) { return "저장하지 못했습니다: " + e.getMessage(); }
+        }
+        @JavascriptInterface
+        public void payAdd(String amount, String memo) {
+            try {
+                long a = Long.parseLong(amount.replaceAll("[^0-9]", ""));
+                if (a > 0) { Money.Pay p = new Money.Pay(); p.amount = a; p.memo = memo.length() > 0 ? memo : "직접 입력"; Budget.add(MainActivity.this, a, false, p.memo, "manual"); }
+                js("window.budgetChanged && budgetChanged()");
+            } catch (Exception ignored) {}
+        }
+        @JavascriptInterface
+        public void payDel(String id) { Budget.delete(MainActivity.this, id); }
+        @JavascriptInterface
+        public void notifOpen() {
+            runOnUiThread(new Runnable() { public void run() {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, NOTI);
+                try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); }
+                catch (Exception e) { appInfo(); }
+            } });
+        }
+        @JavascriptInterface
+        public void appInfo() {
+            runOnUiThread(new Runnable() { public void run() {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } });
+        }
+        @JavascriptInterface
+        public void testAlert() {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(new Runnable() { public void run() { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, NOTI); } });
+                return;
+            }
+            JSONObject s = Budget.summary(MainActivity.this);
+            Budget.notify(MainActivity.this, "남은 돈 " + Money.won(s.optLong("remaining")), "시험 알림입니다. 결제가 감지되면 이렇게 알려 드립니다.", false);
+        }
+        @JavascriptInterface
+        public String aiState() {
+            try { return new JSONObject().put("ready", Ai.ready(MainActivity.this)).put("model", Ai.model(MainActivity.this)).toString(); } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface
+        public void aiSave(String key, String model) { Ai.save(MainActivity.this, key, model); }
+        @JavascriptInterface
+        public String chatLog() { return Ai.log(MainActivity.this).toString(); }
+        @JavascriptInterface
+        public void ask(final String text) {
+            new Thread(new Runnable() { public void run() {
+                String out; boolean ok;
+                try { out = Ai.ask(MainActivity.this, text); ok = true; } catch (Exception e) { out = e.getMessage(); ok = false; }
+                if (ok && pcUp) sync();
+                js("window.onAnswer && onAnswer(" + JSONObject.quote(out) + "," + ok + ")");
+            } }).start();
+        }
+        @JavascriptInterface
+        public String pcState() {
+            try {
+                String tab = openTab; openTab = "";
+                return new JSONObject().put("target", target()).put("up", pcUp).put("reason", pcReason).put("version", APP_VERSION).put("tab", tab).toString();
+            } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface
+        public void openPC() { runOnUiThread(new Runnable() { public void run() { retried = false; tryPC(); } }); }
+        @JavascriptInterface
+        public void local() { runOnUiThread(new Runnable() { public void run() { showLocal(""); } }); }
         @JavascriptInterface
         public void setup() {
             runOnUiThread(new Runnable() { public void run() { MainActivity.this.setup("연결할 본체 정보를 바꿉니다."); } });
@@ -206,6 +358,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == NOTI) { js("window.budgetChanged && budgetChanged()"); return; }
         if (req != MIC) return;
         if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startRec();
         else js("window.fairyMicDenied && window.fairyMicDenied()");
@@ -246,6 +399,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent it) {
         super.onNewIntent(it);
+        if (SHOW_BUDGET.equals(it.getAction())) { openTab = "money"; if (localMode) js("window.showTab && showTab('money')"); else showLocal(""); return; }
         if (!INSTALLED.equals(it.getAction())) return;
         int st = it.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
         if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
@@ -307,39 +461,23 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** 연결이 안 될 때: 원인을 쉬운 말로 (휴대폰 Tailscale 꺼짐 / PC에 닿지 않음 / 인터넷 없음) */
-    private void diagnose() {
-        final String base = current;
-        new Thread(new Runnable() { public void run() {
-            boolean ts = tailnetHost(base), vpn = vpnOn(), up = false;
-            try { up = new JSONObject(get(base + "/health")).optBoolean("ok"); } catch (Exception ignored) {}
-            final String msg; final boolean openTs;
-            if (up) { msg = "PC에는 닿았지만 화면을 불러오지 못했습니다. 다시 시도해 주십시오."; openTs = false; }
-            else if (ts && !vpn) { msg = "휴대폰의 Tailscale이 꺼져 있습니다.\nTailscale 앱을 켠 뒤 '다시 시도'를 눌러 주십시오."; openTs = true; }
-            else if (ts) { msg = "PC에 닿지 않습니다.\n· PC가 꺼졌거나 잠들었는지\n· PC에서 Tailscale과 Fairy가 켜져 있는지\n확인해 주십시오."; openTs = false; }
-            else { msg = "본체에 연결하지 못했습니다.\n같은 와이파이가 아닐 때도 쓰려면 본체 Fairy 설정에 나오는 Tailscale 주소(100.x.x.x:8765)를 넣어 주십시오."; openTs = false; }
-            runOnUiThread(new Runnable() { public void run() { problem(msg, openTs); } });
-        } }).start();
-    }
-
-    private void problem(String msg, boolean openTs) {
-        if (problem != null && problem.isShowing()) problem.dismiss();
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("연결 안 됨").setMessage(msg).setCancelable(false)
-            .setPositiveButton("다시 시도", new android.content.DialogInterface.OnClickListener() {
-                public void onClick(android.content.DialogInterface d, int w) { retried = false; connect(); } })
-            .setNegativeButton("연결 정보 바꾸기", new android.content.DialogInterface.OnClickListener() {
-                public void onClick(android.content.DialogInterface d, int w) { setup("연결할 본체 정보를 바꿉니다."); } });
-        final Intent tsApp = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
-        if (openTs && tsApp != null) b.setNeutralButton("Tailscale 열기", new android.content.DialogInterface.OnClickListener() {
-            public void onClick(android.content.DialogInterface d, int w) { startActivity(tsApp); } });
-        problem = b.show();
+    /** 본체에 닿지 않는 까닭을 쉬운 말로 (휴대폰 Tailscale 꺼짐 / PC 꺼짐·잠듦 / 같은 와이파이 아님) */
+    private String reasonFor(String base) {
+        boolean ts = tailnetHost(base), vpn = vpnOn();
+        if (ts && !vpn) return "휴대폰의 Tailscale이 꺼져 있어 본체에 닿지 않습니다. Tailscale을 켜면 연동합니다.";
+        if (ts) return "본체(PC)가 꺼져 있거나 잠들어 있습니다. PC가 켜지면 자동으로 연동합니다.";
+        return "본체에 닿지 않습니다. 같은 와이파이가 아닐 때도 쓰려면 본체의 Tailscale 주소(100.x.x.x:8765)를 넣어 주십시오.";
     }
 
     @Override
-    protected void onResume() {                                  // Tailscale을 켜고 돌아오면 바로 다시 연결
+    protected void onResume() {                                  // 돌아오면 바로 본체를 확인하고, 30초마다 다시 본다
         super.onResume();
-        if (problem != null && problem.isShowing()) { problem.dismiss(); retried = false; connect(); }
+        resumed = true;
+        ui.removeCallbacks(watch); ui.post(watch);
     }
+
+    @Override
+    protected void onPause() { resumed = false; ui.removeCallbacks(watch); super.onPause(); }
 
     private void connect() {
         final String t = target();
@@ -356,8 +494,8 @@ public class MainActivity extends Activity {
             final String url = found, msg = why;
             runOnUiThread(new Runnable() { public void run() {
                 finding = false;
-                if (url.length() == 0 && msg.startsWith("이 연동 아이디로")) load(address(t));   // 아이디가 아니라 Tailscale 이름(MagicDNS)일 수 있다
-                else if (url.length() == 0) setup(msg); else load(url);
+                if (url.length() == 0 && msg.startsWith("이 연동 아이디로")) { current = address(t); load(current); }   // 아이디가 아니라 Tailscale 이름(MagicDNS)일 수 있다
+                else if (url.length() == 0) showLocal(msg); else load(url);
             } });
         } }).start();
     }
@@ -416,7 +554,7 @@ public class MainActivity extends Activity {
         k.setText(key());
         box.addView(where, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(k, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this).setTitle("본체 연결").setMessage(message).setView(box).setCancelable(false)
+        new AlertDialog.Builder(this).setTitle("본체 연결").setMessage(message).setView(box)
             .setPositiveButton("연결", new android.content.DialogInterface.OnClickListener() {
                 public void onClick(android.content.DialogInterface d, int w) {
                     String t = where.getText().toString().trim(), kk = k.getText().toString().trim();
@@ -424,13 +562,13 @@ public class MainActivity extends Activity {
                     if (q > 0) { if (kk.length() == 0) kk = Uri.decode(t.substring(q + 5)); t = t.substring(0, q); }
                     if (t.length() == 0 || kk.length() == 0) { setup("연동 아이디(또는 주소)와 접속 키를 모두 넣어 주십시오."); return; }
                     prefs.edit().putString("target", t).putString("key", kk).apply();
-                    retried = false; connect();
+                    retried = false; current = ""; tryPC();
                 }
-            }).show();
+            }).setNegativeButton("취소", null).show();
     }
 
     @Override
-    public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    public void onBackPressed() { if (!localMode && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     @Override
     protected void onDestroy() { if (tts != null) tts.shutdown(); if (sr != null) sr.destroy(); super.onDestroy(); }

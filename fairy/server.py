@@ -278,6 +278,53 @@ def api_action(body: dict, request: Request):
     return _json(r)
 
 
+@app.post("/api/phone/sync")
+def api_phone_sync(body: dict):
+    """휴대폰 앱이 단독 모드(PC 꺼짐)에서 나눈 대화와 가계부를, PC가 켜졌을 때 넘긴다. 같은 대화를 두 번 받아도 한 번만 남긴다."""
+    seen = {e.get("cid") for e in _chat_load() if e.get("cid")}
+    n = 0
+    for c in (body.get("chats") or [])[:60]:
+        if not isinstance(c, dict) or not isinstance(c.get("me"), str) or not c["me"].strip():
+            continue
+        cid = str(c.get("id", ""))[:40]
+        if cid and cid in seen:
+            continue
+        record_chat("휴대폰 (단독)", c["me"], {"say": str(c.get("say", "")), "source": "phone"}, cid)
+        seen.add(cid); n += 1
+    b = body.get("budget")
+    if isinstance(b, dict) and b.get("level"):
+        config.save_json("phone_budget.json", b)
+        try:
+            _budget_note(b)
+        except Exception:
+            pass
+    return {"ok": True, "chats": n}
+
+
+def _budget_note(b: dict) -> None:
+    """휴대폰 가계부 → 볼트의 Fairy/가계부.md (Obsidian에서 보고, Fairy도 찾아 읽을 수 있게)"""
+    won = lambda v: f"{int(v or 0):,}원"
+    day = lambda t: datetime.fromtimestamp(int(t) / 1000).strftime("%m/%d %H:%M")
+    cfg = b.get("cfg") or {}
+    lines = ["# 가계부 (휴대폰에서 자동 기록)", "", f"갱신: {datetime.now():%Y-%m-%d %H:%M}", "",
+             f"- **남은 돈: {won(b.get('remaining'))}** ({b.get('days', 0)}일 남음, 하루 {won(b.get('perDay'))})",
+             f"- 쓸 수 있는 돈 {won(b.get('usable'))} = 월급 {won(b.get('salary'))} − 대출·고정 {won(b.get('loans'))} − 구독 {won(b.get('subs'))} − 비상금 {won(b.get('emergency'))}",
+             f"- 이번 기간 결제 {won(b.get('spent'))}", ""]
+    for k, title in (("loans", "대출 상환·고정 지출"), ("subs", "구독")):
+        items = cfg.get(k) or []
+        if items:
+            lines += [f"## {title}"] + [f"- {str(x.get('n', ''))[:30]} {won(x.get('a'))}" for x in items[:40] if isinstance(x, dict)] + [""]
+    pays = [x for x in (b.get("pays") or [])[:60] if isinstance(x, dict)]
+    if pays:
+        lines.append("## 이번 기간 결제")
+        for x in pays:
+            tag = " (취소)" if x.get("x") else (f" (구독: {x.get('sub')})" if x.get("sub") else "")
+            lines.append(f"- {day(x.get('t', 0))} {won(x.get('a'))}{tag} — {str(x.get('m', ''))[:80]}")
+    f = config.VAULT / "Fairy" / "가계부.md"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 @app.get("/api/history")
 def api_history(after: str = ""):
     """지금까지 나눈 대화 (after=마지막으로 본 id 이후만). 연결이 잠깐 끊겼던 기기가 놓친 대화를 채운다."""

@@ -9,7 +9,7 @@ BT=$SDK/build-tools/35.0.0
 JAR=$SDK/platforms/android-34/android.jar
 rm -rf out && mkdir -p out/classes out/dex
 "$BT/aapt2" compile --dir res -o out/res.zip
-"$BT/aapt2" link -o out/base.apk -I "$JAR" --manifest AndroidManifest.xml --min-sdk-version 23 --target-sdk-version 34 --java out/gen out/res.zip
+"$BT/aapt2" link -o out/base.apk -I "$JAR" --manifest AndroidManifest.xml -A assets --min-sdk-version 23 --target-sdk-version 34 --java out/gen out/res.zip
 javac -nowarn -encoding UTF-8 --release 8 -cp "$JAR" -d out/classes $(find src out/gen -name '*.java')
 "$BT/d8" --min-api 23 --lib "$JAR" --output out/dex $(find out/classes -name '*.class')
 (cd out/dex && zip -q ../base.apk classes.dex)
