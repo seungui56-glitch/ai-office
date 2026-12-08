@@ -105,8 +105,8 @@ textarea { min-height: 84px; resize: vertical; }
   <section id="t-set" hidden>
     <div class="card">
       <b>가계부</b>
-      <div class="row"><div><label>월급 (원)</label><input id="s-sal" inputmode="numeric"></div><div><label>월급날 (달력에서 고르기)</label><input id="s-day" type="date"></div></div>
-      <div class="dim" id="s-period" style="margin-top:6px"></div>
+      <div class="row"><div><label>월급 (원)</label><input id="s-sal" inputmode="numeric"></div><div><label>월급날 (매달 며칠)</label><input id="s-day" inputmode="numeric" placeholder="25"></div></div>
+      <div class="dim" id="s-period" style="margin-top:6px; white-space:pre-line"></div>
       <label>비상금 — 쓸 수 있는 돈에서 빼 둘 금액 (원)</label><input id="s-em" inputmode="numeric">
       <label>대출 상환·고정 지출 (한 줄에 하나: 이름 금액)</label><textarea id="s-loan" placeholder="토스 신용대출 350000&#10;월세 500000"></textarea>
       <label>구독 (한 줄에 하나: 이름 금액) — 이 이름이 들어간 결제는 두 번 세지 않습니다</label><textarea id="s-sub" placeholder="넷플릭스 17000&#10;유튜브 프리미엄 14900"></textarea>
@@ -262,14 +262,11 @@ const lines = (arr) => (arr || []).map((x) => x.n + ' ' + x.a).join('\n');
 const parseLines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
   const m = l.match(/^(.*?)[\s:]+([\d,]+)\s*원?$/); return m ? { n: m[1].trim(), a: num(m[2]) } : null;
 }).filter((x) => x && x.n && x.a);
-// 월급날: 달력에는 올해·이번 달의 그 날짜를 보여 주고, 저장은 '매달 며칠'로 한다 (그 달에 없는 날이면 그 달 마지막 날)
-const pad = (n) => String(n).padStart(2, '0');
+// 월급날은 '며칠'만 받는다. 올해·이번 달·이번 달이 며칠까지인지는 오늘 날짜로 계산한다 (그 달에 없는 날이면 그 달 마지막 날)
 const lastDay = (y, m) => new Date(y, m + 1, 0).getDate();
-const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const kdate = (d) => d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
 function payOn(y, m, day) { return new Date(y, m, Math.min(day, lastDay(y, m))); }
-function paydayDate(day) { const n = new Date(); return ymd(payOn(n.getFullYear(), n.getMonth(), day)); }
-function dayOf(v) { const m = /^\d{4}-\d{2}-(\d{2})$/.exec(v || ''); return m ? +m[1] : 25; }
+function dayOf(v) { const d = num(v); return d >= 1 && d <= 31 ? d : 25; }
 function periodOf(day) {
   const n = new Date(), today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
   let start = payOn(n.getFullYear(), n.getMonth(), day);
@@ -279,15 +276,17 @@ function periodOf(day) {
 }
 function showPeriod() {
   const day = dayOf($('#s-day').value), p = periodOf(day);
-  $('#s-period').textContent = '매달 ' + day + '일' + (day > 28 ? ' (그 날이 없는 달은 말일)' : '') + ' · 이번 기간 ' + kdate(p.start) + ' ~ ' + kdate(p.end)
-    + ' · 다음 월급 ' + kdate(p.next) + ' (D-' + p.dday + ')';
+  const n = new Date(), bad = $('#s-day').value.trim() && num($('#s-day').value) !== day;
+  $('#s-period').textContent = (bad ? '1~31 사이 숫자로 넣어 주십시오. ' : '') + '오늘 ' + kdate(n) + ' · 이번 달은 ' + lastDay(n.getFullYear(), n.getMonth()) + '일까지'
+    + (day > 28 ? ' · 그 날이 없는 달은 말일에 받는 것으로 계산' : '')
+    + '\n이번 기간 ' + kdate(p.start) + ' ~ ' + kdate(p.end) + ' · 다음 월급 ' + kdate(p.next) + ' (D-' + p.dday + ')';
 }
 $('#s-day').addEventListener('change', showPeriod);
 $('#s-day').addEventListener('input', showPeriod);
 function fillSettings() {
   const c = JSON.parse(A.budget()).cfg || {};
   $('#s-sal').value = c.salary ? c.salary.toLocaleString('ko-KR') : '';
-  $('#s-day').value = paydayDate(c.payday || 25);
+  $('#s-day').value = c.payday || 25;
   showPeriod();
   $('#s-em').value = (c.emergency === undefined ? 100000 : c.emergency).toLocaleString('ko-KR');
   $('#s-loan').value = lines(c.loans); $('#s-sub').value = lines(c.subs);
@@ -296,6 +295,8 @@ function fillSettings() {
   $('#a-msg').textContent = ai.ready ? 'API 키가 저장되어 있습니다.' : 'API 키가 없습니다 (console.anthropic.com 에서 만들 수 있습니다).';
 }
 $('#b-save').addEventListener('click', () => {
+  const d = num($('#s-day').value);
+  if (d < 1 || d > 31) { $('#s-msg').textContent = '월급날은 1~31 사이 숫자로 넣어 주십시오.'; return; }
   const cfg = { salary: num($('#s-sal').value), payday: dayOf($('#s-day').value), emergency: num($('#s-em').value),
                 loans: parseLines($('#s-loan').value), subs: parseLines($('#s-sub').value) };
   const err = A.budgetSave(JSON.stringify(cfg));
