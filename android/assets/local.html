@@ -176,7 +176,7 @@ function pcChanged() {
   pc.classList.toggle('up', !!s.up);
   pc.textContent = s.up ? '본체 켜짐 · 열기' : (s.target ? '본체 꺼짐' : '본체 미연결');
   $('#note').textContent = s.up ? '본체가 켜졌습니다. 휴대폰에서 나눈 대화와 가계부를 본체로 넘겼습니다.' : (s.reason || '휴대폰 단독 모드 — PC가 켜지면 자동으로 연동합니다.');
-  $('#pc-info').textContent = (s.target ? '본체: ' + s.target : '아직 본체를 연결하지 않았습니다.') + (s.up ? ' — 연결됨' : ' — 닿지 않음') + ' · 앱 ' + (s.version >= 5 ? '4.' + (s.version - 4) : s.version + '.0');
+  $('#pc-info').textContent = (s.target ? '본체: ' + s.target : '아직 본체를 연결하지 않았습니다.') + (s.up ? ' — 연결됨' : ' — 닿지 않음') + ' · 앱 ' + ({ 5: '4.1', 6: '4.2', 7: '5.0' }[s.version] || s.version);
   if (s.tab) showTab(s.tab);
 }
 $('#pc').addEventListener('click', () => A.openPC());
