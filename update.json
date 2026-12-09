@@ -1,5 +1,5 @@
 {
- "version": "2.8.4",
+ "version": "2.8.5",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "c3a784018be5ff1862fc25bf3d72272b7cb030994b121632d9f5cb77f7464c15",
+   "h": "6b99704fe3f0b5a33029ab8a2b423435d9c57927722a7faef039a58a32757e19",
    "n": 22
   },
   {
@@ -48,8 +48,8 @@
   },
   {
    "p": "fairy/config.py",
-   "h": "162715e099e70bc3cc380be3de50b72893a6d8b3b3c75a2334240c8eca56709f",
-   "n": 6388
+   "h": "59cf93e95dc4dc7cf95bce7ba2ff78c1a7fe12c51fbb809ec2c6a66031609d93",
+   "n": 6646
   },
   {
    "p": "fairy/core.py",
@@ -63,8 +63,8 @@
   },
   {
    "p": "fairy/desktop.py",
-   "h": "8c18d48b1c99831016da679b0aaec3c0365eb543e0d2d77c3401883ff920267f",
-   "n": 96162
+   "h": "972b9ef96e722cbee8a1a4c2027d8e70909b821703d87303ae2c93c11d76f6b0",
+   "n": 96850
   },
   {
    "p": "fairy/eyewidget.py",
@@ -103,8 +103,8 @@
   },
   {
    "p": "fairy/office.py",
-   "h": "6ae1a5be0df68608671bda36a3150a97ff2b0b19a915f36f51a49f84e35d6aeb",
-   "n": 34842
+   "h": "fddb91670384886700164e43b922887a8761fd78660c00b58514291cd0238c4b",
+   "n": 40410
   },
   {
    "p": "fairy/pilot.py",

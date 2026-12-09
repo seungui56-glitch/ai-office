@@ -488,6 +488,12 @@ class Main(QWidget):
         self.s_engine = QComboBox(); [self.s_engine.addItem(t, k) for k, t in (("claude", "Claude Code — 직원이 실제로 작업"), ("demo", "데모 — 화면 시험용 가짜 작업"))]
         self.s_engine.setCurrentIndex(max(0, self.s_engine.findData(s["office_engine"])))
         self.s_engine.currentIndexChanged.connect(lambda: self._set("office_engine", self.s_engine.currentData())); form.addRow("오피스 작업 엔진", self.s_engine)
+        self.s_perm = QComboBox()
+        for v, label in (("full", "전체 권한 — 명령 실행·인터넷·설치까지 묻지 않고 (권장)"), ("edit", "제한 — 작업 폴더 파일 수정만")):
+            self.s_perm.addItem(label, v)
+        self.s_perm.setCurrentIndex(max(0, self.s_perm.findData(s.get("office_perm", "full"))))
+        self.s_perm.setToolTip("전체 권한이어도 다른 폴더 파일 삭제·결제·전송처럼 되돌리기 어려운 일은 직원이 먼저 묻도록 지시합니다")
+        self.s_perm.currentIndexChanged.connect(lambda: self._set("office_perm", self.s_perm.currentData())); form.addRow("오피스 직원 권한", self.s_perm)
         self.s_git = QComboBox(); [self.s_git.addItem(t, k) for k, t in (("merge", "별도 브랜치에서 작업 → 검토 통과 시 자동 병합"), ("branch", "별도 브랜치에 남기기만"), ("off", "폴더에서 직접 작업"))]
         self.s_git.setCurrentIndex(max(0, self.s_git.findData(s["git_mode"]))); self.s_git.currentIndexChanged.connect(lambda: self._set("git_mode", self.s_git.currentData()))
         form.addRow("git 저장소에서 일할 때", self.s_git)

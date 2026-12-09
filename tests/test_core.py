@@ -288,6 +288,42 @@ def test_apps_and_pilot(tmp_path, monkeypatch):
     assert not out["ok"] and "계속 PC를 쓰고 계셔서" in out["say"] and done == [1] and len(focused) == 2
 
 
+def test_office_uses_apps_and_full_power(tmp_path, monkeypatch):
+    """오피스: 연결된 프로그램을 써야 하는 지시는 화면 조종 단계로, 결과는 있는 그대로. 직원은 기본으로 전체 권한."""
+    from fairy import office, pilot, applogin
+    app = tmp_path / "anime brain"; app.mkdir(); (app / "start.bat").write_text("@echo off")
+    store.register_app("anime brain", str(app))
+    assert office.apps_in("유튜브 링크 넣고 animebrain 프로그램 켜서 영상분석") == ["anime brain"] and office.apps_in("보고서 써 줘") == []
+    job = {"id": "j1", "title": "영상 분석", "detail": "https://youtu.be/x animebrain 켜서 영상 분석해", "answer": "", "question": ""}
+    staff = {"staff_id": "s1", "name": "모모", "title": "영상 분석", "instruction": "분석", "status": "todo", "session": "", "result": ""}
+    steps = office._with_apps([staff], job)
+    assert steps[0]["app"] == "anime brain" and steps[0]["staff_id"] == office.PILOT and steps[1]["title"] == "조종 결과 정리"
+    assert office._with_apps([staff], {**job, "detail": "그냥 요약"}) == [staff]
+    planned = office._steps_from({"steps": [{"app": "animebrain", "title": "분석", "instruction": "영상 분석"}, {"staff": "모모", "instruction": "정리"}]}, job,
+                                 [{"id": "s1", "name": "모모"}])
+    assert planned[0]["app"] == "anime brain" and planned[1]["staff_id"] == "s1"
+    # 조종이 실패하면 '완료'라고 하지 않는다
+    office.shutdown()                                              # 백그라운드 오피스가 가짜 업무를 집어 가지 않게
+    if office._thread: office._thread.join(timeout=5)
+    monkeypatch.setattr(office, "_stop", False)
+    monkeypatch.setattr(office, "load", lambda: {"jobs": [{"id": "j1", "status": "running"}], "staff": []})
+    monkeypatch.setattr(office, "_update", lambda *a, **k: None); monkeypatch.setattr(office, "_report", lambda *a, **k: None); monkeypatch.setattr(office, "_save", lambda s: None)
+    monkeypatch.setattr(config, "settings", lambda: {**config.DEFAULT_SETTINGS, "office_engine": "claude"})
+    monkeypatch.setattr(pilot, "run", lambda name, task: {"ok": False, "say": "anime brain 창을 맨 앞에 둘 수 없어 조종을 멈췄습니다.", "steps": 1})
+    job["steps"] = [dict(steps[0])]
+    assert office._run_step(job, 0) == "failed" and job["steps"][0]["status"] == "todo"
+    monkeypatch.setattr(pilot, "run", lambda name, task: {"ok": True, "say": "anime brain 작업을 마쳤습니다. 분석 완료", "steps": 7})
+    assert office._run_step(job, 0) == "ok" and "분석 완료" in job["steps"][0]["result"]
+    # 직원은 기본으로 전체 권한 (명령 실행·인터넷까지 묻지 않고)
+    got = {}
+    monkeypatch.setattr(applogin, "run_worker", lambda *a, **k: got.update(k) or {"ok": True, "text": "[완료보고] 끝", "all": "[완료보고] 끝", "session": "s", "input": 1, "output": 1})
+    monkeypatch.setattr(office, "load", lambda: {"jobs": [{"id": "j1", "status": "running"}], "staff": [{"id": "s1", "name": "모모", "role": "r", "desc": "", "company": "c"}]})
+    job["steps"] = [dict(staff)]
+    assert office._run_step(job, 0) == "ok" and got["mode"] == "bypassPermissions"
+    assert "명령 실행" in office.WORK_RULES and "할 수 없다" in office.WORK_RULES
+    store.remove_app("anime brain")
+
+
 def test_cross_device(monkeypatch):
     """다른 PC·휴대폰이 명령하면 본체에서 실행된다: 내장 서버 + 보조 기기 클라이언트."""
     import time, urllib.request

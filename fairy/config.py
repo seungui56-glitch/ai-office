@@ -51,6 +51,7 @@ DEFAULT_SETTINGS = {
     "update_repo": "seungui56-glitch/ai-office", "update_branch": "fairy", "auto_update": True,     # 자동 업데이트를 받아올 GitHub 저장소 (owner/repo)
     "knowledge_dir": "",            # 오피스 누적 지식 폴더 (비우면 ~/FairyKnowledge). 다음 실행부터 적용
     "office_engine": "claude",      # claude(실제 작업) | demo(화면 시험용 가짜 작업)
+    "office_perm": "full",          # 오피스 직원 권한: full(명령 실행·인터넷·설치까지 묻지 않고) | edit(작업 폴더 파일 수정만)
     "float": True,                  # 바탕화면 모드: Fairy 창이 앞에 없으면 눈만 화면 구석에 떠 있는다
 }
 
@@ -82,7 +83,7 @@ def save_json(name: str, data) -> None:
 
 
 LOCAL_ONLY = {"link", "link_port", "remote_screen", "role", "main_url", "main_key", "telegram_token", "telegram_chat", "telegram_verbose", "remote", "remote_id", "git_mode", "update_repo", "update_branch",
-              "auto_update", "knowledge_dir", "office_engine", "backend",
+              "auto_update", "knowledge_dir", "office_engine", "office_perm", "backend",
               "model", "api_fallback", "app_model", "fallback_model",
               "mic_device", "mic_sens", "mic_pause"}        # 다른 기기(웹·터널)에서는 바꿀 수 없는 설정
 
@@ -103,6 +104,8 @@ def update_settings(patch: dict) -> dict:
         if k == "git_mode" and v not in ("merge", "branch", "off"):
             continue
         if k == "office_engine" and v not in ("claude", "demo"):
+            continue
+        if k == "office_perm" and v not in ("full", "edit"):
             continue
         if k == "stt_model" and v not in ("tiny", "base", "small", "medium", "large-v3"):
             continue
