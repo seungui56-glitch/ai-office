@@ -1,5 +1,5 @@
 {
- "version": "2.8.3",
+ "version": "2.8.4",
  "files": [
   {
    "p": "Fairy.vbs",
@@ -23,7 +23,7 @@
   },
   {
    "p": "fairy/__init__.py",
-   "h": "88ff55a9e9bd9bbe4eecd303380c5d380be03edfc2939407d2d7c30aab8a9829",
+   "h": "c3a784018be5ff1862fc25bf3d72272b7cb030994b121632d9f5cb77f7464c15",
    "n": 22
   },
   {
@@ -108,8 +108,8 @@
   },
   {
    "p": "fairy/pilot.py",
-   "h": "7e521262fcd34f1c4e6d9181020071223d2ceca0c40cdd3dad220c4c129a3d40",
-   "n": 11424
+   "h": "23224c3a74c4db3ca8de9429b51e7071884a070c949744a12f9935fa2471e382",
+   "n": 14555
   },
   {
    "p": "fairy/pulse.py",

@@ -274,6 +274,18 @@ def test_apps_and_pilot(tmp_path, monkeypatch):
     out = pilot.run("anime brain", "x", see=lambda p: 1.0, think=lambda *a: {"action": "click"}, act=lambda *a: done.append("bad"), focus_fn=lambda n: False)
     assert not out["ok"] and "bad" not in done
     assert not pilot.run("없는앱", "x")["ok"] and not pilot.busy()
+    # 사람 우선: 마스터가 조종 중에 마우스·키보드를 쓰면 창을 빼앗지 않고 기다렸다가 이어서 한다
+    pilot._mine["t"] = time.monotonic() - 10                     # Fairy가 10초 전에 마지막으로 움직였다
+    assert pilot.user_busy(idle=3)                                # 3초 전 입력 = Fairy 동작 뒤 → 마스터가 쓰는 중
+    assert not pilot.user_busy(idle=12) and not pilot.user_busy(idle=pilot.QUIET + 1)   # Fairy 자신의 입력 / 충분히 조용함
+    states = iter([True, True, False]); naps = []
+    assert pilot.wait_for_user("anime brain", sleep=naps.append, quiet_check=lambda: next(states)) and naps == [2]
+    focused, done = [], []
+    waits = iter([True, False, True])                             # 두 번째 걸음 앞에서 마스터가 계속 쓰셔서 멈춤
+    plan = iter([{"action": "click", "x": 1, "y": 1}, {"action": "click", "x": 2, "y": 2}])
+    out = pilot.run("anime brain", "x", see=lambda p: 1.0, think=lambda *a: next(plan), act=lambda d, s: done.append(d["x"]),
+                    focus_fn=lambda n: focused.append(n) or True, yield_fn=lambda n: next(waits))
+    assert not out["ok"] and "계속 PC를 쓰고 계셔서" in out["say"] and done == [1] and len(focused) == 2
 
 
 def test_cross_device(monkeypatch):

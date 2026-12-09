@@ -2,6 +2,7 @@
 
 한 걸음: 화면을 찍는다 → Claude가 그 그림을 보고 다음 동작 하나를 정한다 → 프로그램이 그 동작을 실행한다.
 안전장치: 대상 앱의 창이 맨 앞일 때만 움직인다 · 걸음 수 제한 · 중지 버튼 · 마우스를 화면 왼쪽 위 구석으로 밀면 즉시 멈춤.
+사람 우선: 조종 중에 마스터가 마우스·키보드를 쓰면 창을 빼앗지 않고, 손을 뗀 뒤 잠시 조용해지면 이어서 한다.
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ listeners: list = []             # (kind, data): step | done
 _stop = threading.Event()
 _busy = threading.Lock()
 MAX_W = 1280
+QUIET = 20            # 마스터가 이만큼(초) 마우스·키보드를 안 쓰면 조종을 이어 간다
+MAX_WAIT = 15 * 60    # 이만큼 기다려도 계속 쓰시면 조종을 멈춘다
 BLOCK_KEYS = {"win", "winleft", "winright", "command", "cmd"}       # 시스템 메뉴를 여는 키는 쓰지 않는다
 PROTOCOL = """당신은 Fairy. 지금 {T}의 PC에서 '{app}' 프로그램을 마우스와 키보드로 직접 조작해 아래 작업을 수행한다.
 현재 화면은 작업 폴더의 screen.png 이다. 반드시 Read 도구로 그 그림을 본 뒤, 다음에 할 동작 '하나'만 JSON으로 답한다.
@@ -102,6 +105,46 @@ def focus(name: str) -> bool:
     except Exception:
         pass
     return k in foreground().lower()
+
+
+def idle_seconds() -> float:
+    """마지막 마우스·키보드 입력 뒤로 지난 초 (Windows가 아니면 알 수 없어 아주 큰 값)."""
+    if sys.platform != "win32":
+        return 1e9
+    import ctypes
+
+    class LII(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+    li = LII(); li.cbSize = ctypes.sizeof(LII)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+        return 1e9
+    return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+_mine = {"t": 0.0}    # Fairy가 마지막으로 마우스·키보드를 움직인 때 (그 입력은 마스터가 쓴 것으로 치지 않는다)
+
+
+def user_busy(idle=None) -> bool:
+    """Fairy가 움직인 뒤에 마스터가 직접 마우스·키보드를 썼고, 아직 QUIET초가 안 지났는가."""
+    i = idle_seconds() if idle is None else idle
+    since_mine = time.monotonic() - _mine["t"]
+    return i < QUIET and i < since_mine - .7
+
+
+def wait_for_user(name: str, idle_fn=None, sleep=time.sleep, quiet_check=None) -> bool:
+    """마스터가 PC를 쓰는 동안은 창을 빼앗지 않고 기다린다. 이어서 해도 되면 True, 중지·너무 오래면 False."""
+    check = quiet_check or (lambda: user_busy(idle_fn() if idle_fn else None))
+    if not check():
+        return True
+    live[name] = "마스터께서 PC를 쓰고 계셔 기다리는 중"
+    _notify("step", app=name, say=f"마스터께서 다른 작업 중이셔서 {name} 조종을 잠시 멈춥니다. 손을 떼시면 이어서 합니다.", n=0, action="wait")
+    waited = 0.0
+    while check():
+        if _stop.is_set() or waited >= MAX_WAIT:
+            return False
+        sleep(2); waited += 2
+    _notify("step", app=name, say=f"{name} 조종을 이어서 합니다.", n=0, action="wait")
+    return True
 
 
 # ── 눈과 손 ──
@@ -186,12 +229,13 @@ def busy() -> bool:
     return _busy.locked()
 
 
-def run(name: str, task: str, max_steps: int = 25, see=_see, think=_think, act=_act, focus_fn=focus) -> dict:
+def run(name: str, task: str, max_steps: int = 25, see=_see, think=_think, act=_act, focus_fn=focus, yield_fn=wait_for_user) -> dict:
     """앱을 켜고 화면을 보며 작업한다. {ok, say, steps}"""
     T = config.settings()["user_title"]
     if not _busy.acquire(blocking=False):
         return {"ok": False, "say": "이미 다른 화면 조종 작업이 진행 중입니다.", "steps": 0}
     _stop.clear(); history: list[str] = []; out = {"ok": False, "say": "", "steps": 0}
+    _mine["t"] = time.monotonic()                                 # 지시하느라 쓴 입력은 '마스터가 다른 일을 하는 중'으로 치지 않는다
     try:
         kind, real, _ = store.resolve_app(name)
         if kind != "app":
@@ -212,6 +256,9 @@ def run(name: str, task: str, max_steps: int = 25, see=_see, think=_think, act=_
             for n in range(1, max_steps + 1):
                 if _stop.is_set():
                     out["say"] = f"{name} 조종을 중지했습니다."; return out
+                if not yield_fn(name):
+                    out["say"] = (f"{name} 조종을 중지했습니다." if _stop.is_set() else
+                                  f"마스터께서 계속 PC를 쓰고 계셔서 {name} 조종을 멈췄습니다. 이어서 하려면 다시 지시해 주십시오."); return out
                 if not focus_fn(name):
                     out["say"] = f"{name} 창을 맨 앞에 둘 수 없어 조종을 멈췄습니다. 창을 띄운 뒤 다시 지시해 주십시오."; return out
                 scale = see(os.path.join(tmp, "screen.png"))
@@ -226,10 +273,15 @@ def run(name: str, task: str, max_steps: int = 25, see=_see, think=_think, act=_
                     out["say"] = f"{name} 작업 중 확인이 필요합니다. {say}"; return out
                 if a not in ("click", "double", "right", "type", "key", "scroll", "wait"):
                     history.append(f"{n}. (알 수 없는 응답 — 다시 시도)"); continue
-                if _stop.is_set() or not focus_fn(name):
+                if _stop.is_set():
+                    continue
+                if yield_fn is wait_for_user and user_busy():          # 생각하는 사이에 마스터가 다른 창을 쓰기 시작했다 → 이번 동작은 버리고 기다린다
+                    history.append(f"{n}. (마스터가 PC를 쓰셔서 이 동작은 하지 않음 — 화면을 다시 본다)"); continue
+                if not focus_fn(name):
                     continue
                 try:
                     act(d, scale)
+                    _mine["t"] = time.monotonic()
                 except Exception as e:                            # 마우스를 구석으로 밀면 여기로 온다
                     if type(e).__name__ == "FailSafeException":
                         out["say"] = f"마우스가 구석으로 이동해 {name} 조종을 즉시 멈췄습니다."; return out
