@@ -49,6 +49,36 @@ Claude가 응답하지 않으면 로컬 모델이 대신 답합니다. 바꾼 �
 - 켜기: 설치 폴더의 `Start Fairy.cmd` 더블클릭
 - 끄기: 시계 옆 트레이 아이콘이나 오브 우클릭 → **Fairy 끄기**
 
+## 휴대폰과 다른 PC (멀티플랫폼)
+
+울트론의 휴대폰 앱을 Fairy 파란색, Fairy 이름으로 빌드합니다(패키지 `com.fairy.ultron`).
+예전 Fairy 가계부 앱(`com.fairy.app`)과 따로 설치되므로 둘 다 둘 수 있습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `fairy-ultron-<버전>-arm64.apk` | 울트론 기능 전부 (휴대폰 조작 Pilot 포함) |
+| `fairy-ultron-safe-<버전>-arm64.apk` | Pilot(접근성)과 앱 안 설치 권한을 뺀 판. 모니모 같은 금융앱이 막지 않게 |
+
+- 집 밖에서는 휴대폰 혼자 답합니다(무료 키, Claude 키, 또는 휴대폰 안 Gemma).
+- PC와 연결: PC와 휴대폰에 Tailscale을 켜고, PC의 Fairy 화면에서 설정 > Phone > Pair my phone,
+  휴대폰 앱에서 설정 > Your PC > QR 코드 스캔. 연결되면 PC의 두뇌, Fairy 성격, Fairy 노트를 씁니다.
+- 다른 PC(보조 PC): 그 PC에도 같은 방법으로 설치하고, 지식은 본체에서 `uv run ultron fairy import`로 옮긴
+  폴더(`~/.openjarvis`)를 쓰거나, 본체에 연결된 휴대폰처럼 Tailscale 주소로 본체를 씁니다.
+
+빌드: `ANDROID_HOME=... NDK_HOME=... bash android/build-fairy.sh` (서명 키는 Fairy 앱과 같은 키, 저장소에는 없음)
+
+## Fairy 지식 다시 옮기기
+
+Fairy에 새로 쌓인 것이 있으면 언제든 다시 실행합니다. 같은 것은 두 번 들어가지 않습니다.
+
+```powershell
+cd $HOME\FairyUltron
+uv run ultron fairy import --no-brain-question
+```
+
+옮기는 것: 성격, 기억(Profile), 노트와 분석, 오피스 기록, 대화 기록, 일정과 할 일(알림으로), 말 명령,
+마지막 브리핑, 등록 프로그램(시작 메뉴), 텔레그램 봇.
+
 ## 한국어 확인 단어
 
 `src/ultron/languages/ko.json`의 "네/응/그래/좋아/진행해/보내/해줘"는 위험한 동작을 승인하는 말입니다.

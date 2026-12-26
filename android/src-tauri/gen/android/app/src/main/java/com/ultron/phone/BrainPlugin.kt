@@ -448,7 +448,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             "openai" to "https://platform.openai.com/api-keys",
             "star" to "https://github.com/codeWithNitish01/OpenUltron",
             "problem" to "https://github.com/codeWithNitish01/OpenUltron/issues/new",
-            "releases" to "https://github.com/codeWithNitish01/OpenUltron/releases",
+            "releases" to "https://github.com/seungui56-glitch/ai-office/releases",
             "privacy" to "https://github.com/codeWithNitish01/OpenUltron#privacy",
             "credits" to "https://github.com/codeWithNitish01/OpenUltron/blob/main/android/CREDITS.md",
         )
