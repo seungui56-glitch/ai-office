@@ -155,16 +155,16 @@
   $('big').onclick = () => { $('big').style.display = 'none'; };
 
   // Commands go to the main PC, which does the work; its answer shows up in the feed.
-  const history = [];
+  const chat = [];
   async function send(text) {
-    history.push({ role: 'user', content: text });
+    chat.push({ role: 'user', content: text });
     try {
       const r = await fetch('/v1/ultron/reply/stream', {
         method: 'POST', headers: { ...H, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversation_id: 'subpc', messages: history.slice(-12) }),
+        body: JSON.stringify({ conversation_id: 'subpc', messages: chat.slice(-12) }),
       });
       const answer = await r.text();
-      history.push({ role: 'assistant', content: answer.replace(/\x1e[^\n]*\n?/g, '') });
+      chat.push({ role: 'assistant', content: answer.replace(/\x1e[^\n]*\n?/g, '') });
     } catch (e) { add({ kind: 'error', device: '서브 PC', text: '메인 PC에 보내지 못했습니다.', at: Date.now() / 1000 }); }
   }
   $('cmd').onsubmit = (ev) => { ev.preventDefault(); const t = $('text').value.trim(); if (t) { $('text').value = ''; send(t); } };
