@@ -6,6 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.9',
+    items: [
+      ['Fairy', '울트론 화면 그대로, 이름은 Fairy. 색은 설정에서 고릅니다.'],
+      ['Fairy 지식 뇌', '가운데에 메인 PC의 Obsidian 노트·배운 것·직원·업무가 뉴런처럼 뜹니다. 명령이 닿는 지식에 불이 켜집니다.'],
+      ['메인 PC 현황', '위쪽 모니터 버튼: 메인 PC가 하는 일과 화면을 실시간으로 봅니다. 명령은 평소처럼 말하면 메인 PC가 합니다.'],
+    ],
+  },
+  {
     version: '1.0.7',
     items: [
       ['Routines', 'One phrase does several things. Say “When I say movie time, volume 40 and open Netflix”. Then just say “Movie time”.'],

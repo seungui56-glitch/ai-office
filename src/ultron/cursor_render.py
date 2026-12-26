@@ -13,8 +13,7 @@ import os
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-# RED is the theme colour (Fairy blue now); the name stays so the rest reads the same.
-RED, AMBER, GREEN, GREY = (47, 139, 255), (255, 176, 32), (48, 209, 88), (150, 150, 158)
+RED, AMBER, GREEN, GREY = (255, 42, 31), (255, 176, 32), (48, 209, 88), (150, 150, 158)
 COLOUR = {
     "idle": RED,
     "thinking": RED,

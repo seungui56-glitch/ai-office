@@ -1213,10 +1213,10 @@ class Widget:
         font = widget_label_font(self.SIZE)
         ty = self.SIZE + self.LABEL_H // 2
         self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="FAIRY", fill="#020a1a", font=font
+            self.SIZE // 2 + 1, ty + 1, text="FAIRY", fill="#1a0202", font=font
         )
         self.canvas.create_text(
-            self.SIZE // 2, ty, text="FAIRY", fill="#2f8bff", font=font
+            self.SIZE // 2, ty, text="FAIRY", fill="#ff3b2e", font=font
         )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
@@ -1373,11 +1373,11 @@ class Widget:
 
 class UltronApp:
     COLORS = {
-        "idle": (47, 139, 255),  # Fairy blue
-        "follow": (64, 170, 255),
-        "hearing": (80, 160, 255),
-        "thinking": (40, 200, 255),
-        "speaking": (30, 120, 255),
+        "idle": (255, 40, 30),
+        "follow": (255, 90, 40),
+        "hearing": (255, 70, 50),
+        "thinking": (255, 150, 30),
+        "speaking": (255, 30, 20),
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),

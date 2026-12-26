@@ -108,14 +108,14 @@ export function FairyLive({ linked }: { linked: boolean }) {
         ))}
       </div>
       <style>{`
-.fl{display:flex;flex-direction:column;gap:8px}
-.fl-state{margin:0;font-weight:600;color:#bcd6ff}.fl-working{color:#ffc35a}.fl-thinking{color:#5fd0ff}.fl-err{color:#ff7a7a;font-weight:400}
-.fl-toggle{font-size:13px;color:#95a9c9;display:flex;gap:6px;align-items:center}
-.fl-shot{width:100%;border-radius:10px;border:1px solid #16345e}
-.fl-feed{display:flex;flex-direction:column;gap:6px}
-.fl-ev{padding:6px 10px;border-radius:8px;background:#06122a;border-left:3px solid #24466f;font-size:14px}
-.fl-ev small{display:block;color:#95a9c9;font-size:11px}
-.fl-said{border-color:#5fa8ff}.fl-reply{border-color:#2f8bff;background:#071a38}.fl-tool,.fl-tool_done{border-color:#ffb02f}.fl-error{border-color:#ff5a5a}
+.fl{display:flex;flex-direction:column;gap:10px}
+.fl-state{margin:0;font-weight:600;color:var(--text)}.fl-working,.fl-thinking{color:var(--acc)}.fl-err{color:var(--muted);font-weight:400}
+.fl-toggle{font-size:14px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.fl-shot{width:100%;border-radius:16px;border:1px solid var(--edge)}
+.fl-feed{display:flex;flex-direction:column;gap:8px}
+.fl-ev{padding:10px 14px;border-radius:18px;background:var(--glass);border:1px solid var(--edge);font-size:15px;color:var(--text)}
+.fl-ev small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.fl-reply{background:color-mix(in srgb,var(--acc) 22%,transparent)}.fl-tool,.fl-tool_done{border-color:color-mix(in srgb,var(--acc) 45%,transparent)}
 `}</style>
     </div>
   );

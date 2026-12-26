@@ -164,6 +164,23 @@ def is_local(headers) -> bool:  # noqa: ANN001  (any mapping with lowercase .get
     )
 
 
+COOKIE = "fairy_key"
+
+
+def cookie_key(cookie_header: str | None) -> str:
+    """The sub PC's key: its browser keeps it as a SameSite=Strict cookie (set by /fairy/remote)."""
+    for part in (cookie_header or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == COOKIE:
+            return value
+    return ""
+
+
+def keyed(headers) -> bool:  # noqa: ANN001
+    """The pairing key, from the phone's header or the sub PC's cookie."""
+    return verify(headers.get(HEADER)) or verify(cookie_key(headers.get("cookie")))
+
+
 def guard_middleware(app):  # noqa: ANN001, ANN201
     """ASGI guard: a request addressed to another host needs the pairing key.
 
@@ -178,7 +195,7 @@ def guard_middleware(app):  # noqa: ANN001, ANN201
             headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in raw}
             # The sub PC's page itself (no data in it) may load before it has the key.
             page = scope["type"] == "http" and scope.get("path") == "/fairy/remote" and scope.get("method") == "GET"
-            if not page and not is_local(headers) and not verify(headers.get(HEADER)):
+            if not page and not is_local(headers) and not keyed(headers):
                 if scope["type"] == "websocket":
                     await receive()  # the connect message
                     await send({"type": "websocket.close", "code": 1008})

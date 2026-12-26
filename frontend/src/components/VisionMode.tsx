@@ -280,7 +280,7 @@ export function VisionMode({
       const Y = (y: number) => oy + y * v.videoHeight * k;
       const now = performance.now();
       const fresh = now - seenAt < 400;
-      const acc = getComputedStyle(c).getPropertyValue('--acc').trim() || '#2a83ff';
+      const acc = getComputedStyle(c).getPropertyValue('--acc').trim() || '#ff2a2a';
 
       // Object: Lens-style corner brackets and a label.
       if (obj && fresh) {
@@ -459,12 +459,12 @@ const CSS = `
 @keyframes jvVisSpeak{0%,100%{box-shadow:inset 0 0 0 2px var(--acc),inset 0 0 60px rgba(255,42,42,.3)}50%{box-shadow:inset 0 0 0 4px var(--acc),inset 0 0 120px rgba(255,42,42,.5)}}
 .jv-vis-badge{position:absolute;left:50%;top:78px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;
   padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font:600 11px/1 system-ui;letter-spacing:.14em}
-.jv-vis-badge span{width:8px;height:8px;border-radius:50%;background:#2a83ff;box-shadow:0 0 10px #2a83ff;animation:jvVisBlink 1.4s infinite}
+.jv-vis-badge span{width:8px;height:8px;border-radius:50%;background:#ff2a2a;box-shadow:0 0 10px #ff2a2a;animation:jvVisBlink 1.4s infinite}
 @keyframes jvVisBlink{50%{opacity:.35}}
 .jv-vis-bar{position:absolute;left:50%;top:112px;transform:translateX(-50%);z-index:3;display:flex;gap:8px}
 .jv-vis-bar button{padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(10,10,14,.7);
   color:#fff;font:600 13px system-ui;cursor:pointer;backdrop-filter:blur(6px)}
-.jv-vis-bar button:hover{border-color:var(--acc,#2a83ff)}
+.jv-vis-bar button:hover{border-color:var(--acc,#ff2a2a)}
 .jv-vis-help{position:absolute;left:24px;bottom:24px;z-index:3;display:flex;flex-direction:column;gap:6px;animation:jvVisFade 10s forwards}
 .jv-vis-help span{padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.5);color:#fff;font:500 12px system-ui;width:max-content}
 @keyframes jvVisFade{0%,80%{opacity:1}100%{opacity:0}}
@@ -474,7 +474,7 @@ const CSS = `
 .jv-vis-app .jv-vis-badge{top:8px;font-size:9px}
 .jv-vis-app .jv-vis-bar{top:auto;bottom:8px}
 .jv-vis-app .jv-vis-bar button{padding:5px 10px;font-size:11px}
-.jv-vis-page{inset:auto;width:320px;height:200px;z-index:50;border-radius:14px;border:1px solid var(--acc,#2a83ff);
+.jv-vis-page{inset:auto;width:320px;height:200px;z-index:50;border-radius:14px;border:1px solid var(--acc,#ff2a2a);
   box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:grab;touch-action:none}
 .jv-vis-page::after{display:none}
 .jv-vis-page .jv-vis-badge{top:8px;font-size:9px}
@@ -488,7 +488,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:syste
 .pip video{object-fit:cover;transform:scaleX(-1)}
 .pip-badge{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;
   background:rgba(0,0,0,.55);color:#fff;font-size:10px;font-weight:700;letter-spacing:.12em}
-.pip-badge span{width:7px;height:7px;border-radius:50%;background:#2a83ff;box-shadow:0 0 8px #2a83ff}
+.pip-badge span{width:7px;height:7px;border-radius:50%;background:#ff2a2a;box-shadow:0 0 8px #ff2a2a}
 .pip-bar{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
 .pip-bar button{padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(10,10,14,.75);color:#fff;font-size:12px;cursor:pointer}
 `;

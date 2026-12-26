@@ -43,7 +43,7 @@ def test_device_names():
 def test_remote_needs_the_key_but_the_page_does_not(client):
     remote = {"host": "main.tail1234.ts.net"}
     page = client.get("/fairy/remote", headers=remote)
-    assert page.status_code == 200 and "F·A·I·R·Y" in page.text and "X-Ultron-Phone" in page.text
+    assert page.status_code == 200 and "fairy_key=" in page.text and "/ultron" in page.text
     assert client.get("/v1/fairy/live", headers=remote).status_code == 403
     key = phone_link.pair()
     ok = client.get("/v1/fairy/live", headers={**remote, "x-ultron-phone": key, "x-fairy-device": "sub"})
@@ -87,3 +87,12 @@ def test_screen_can_be_switched_off(client, monkeypatch):
     monkeypatch.setenv("FAIRY_SHARE_SCREEN", "0")
     assert client.get("/v1/fairy/live/screen.jpg").status_code == 403
     assert client.get("/v1/fairy/live").json()["screen"] is False
+
+
+def test_sub_pc_cookie_is_the_key_and_names_the_device(client):
+    key = phone_link.pair()
+    remote = {"host": "main.tail1234.ts.net"}
+    assert client.get("/v1/fairy/live", headers={**remote, "cookie": "fairy_key=wrong"}).status_code == 403
+    ok = client.get("/v1/fairy/live", headers={**remote, "cookie": f"theme=x; fairy_key={key}"})
+    assert ok.status_code == 200
+    assert fairy_live.device_of({"cookie": f"fairy_key={key}"}, False) == "서브 PC"

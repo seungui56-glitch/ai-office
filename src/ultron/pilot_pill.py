@@ -16,7 +16,7 @@ KEY = (1, 2, 3)  # the see-through colour of the desktop window
 W, H = 440, 44  # logical size; scaled by the screen's size factor
 SS = 3  # supersampling
 ACCENT = {  # by state: working/ready red, done green, stopped or waiting amber
-    "busy": (47, 139, 255),  # Fairy blue
+    "busy": (255, 59, 59),
     "done": (46, 229, 157),
     "halt": (255, 176, 46),
 }

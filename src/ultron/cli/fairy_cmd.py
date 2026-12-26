@@ -119,6 +119,7 @@ def fairy_remote(port: int | None) -> None:
     from ultron import ultron_desktop
 
     port = port or ultron_desktop._api_port()
+    _ensure_hud_build()
     try:
         r = httpx.get(f"http://127.0.0.1:{port}/v1/fairy/remote-link", timeout=20)
         r.raise_for_status()
@@ -143,3 +144,29 @@ def fairy_remote(port: int | None) -> None:
     click.echo(f"  {d['url']}")
     click.echo("")
     click.echo("한 번 열면 그 브라우저가 기억합니다. 키를 바꾸려면 Fairy 설정 > Phone 에서 짝짓기를 끊었다 다시 하십시오.")
+
+
+def _ensure_hud_build() -> None:
+    """The sub PC opens the main PC's own Fairy screen, served by the Fairy server from
+    src/ultron/server/static. Build it when it's missing or older than the screen's code."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import ultron
+
+    root = Path(ultron.__file__).resolve().parents[2]
+    front, index = root / "frontend", Path(ultron.__file__).resolve().parent / "server" / "static" / "index.html"
+    if not (front / "package.json").exists():
+        return
+    newest = max((f.stat().st_mtime for f in (front / "src").rglob("*") if f.is_file()), default=0)
+    if index.exists() and index.stat().st_mtime >= newest:
+        return
+    npm = shutil.which("npm") or shutil.which("npm.cmd")
+    if not npm:
+        raise click.ClickException("Node.js(npm)가 없습니다. install-fairy.ps1 을 다시 실행하십시오.")
+    click.echo("서브 PC용 Fairy 화면을 만드는 중입니다 (1~2분, 처음과 업데이트 뒤에만)...")
+    if not (front / "node_modules").is_dir():
+        subprocess.run([npm, "ci"], cwd=front, check=True)
+    subprocess.run([npm, "run", "build"], cwd=front, check=True)
+    click.echo("다 만들었습니다. Fairy를 껐다 켜면 서브 PC에 새 화면이 나옵니다.")

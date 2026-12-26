@@ -34,6 +34,10 @@ def device_of(headers: Any, local: bool) -> str:
     want = str(headers.get("x-fairy-device") or "").strip().lower()
     if want in NAMES:
         return NAMES[want]
+    from ultron import phone_link
+
+    if not local and phone_link.cookie_key(headers.get("cookie")):
+        return NAMES["sub"]  # the sub PC's browser carries the key as a cookie
     return NAMES["main"] if local else NAMES["phone"]
 
 

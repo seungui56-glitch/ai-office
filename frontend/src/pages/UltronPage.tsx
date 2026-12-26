@@ -5,6 +5,7 @@ import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Se
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
+import { FairyBrain, type Graph } from '../lib/fairyBrain';
 import { isHindi, replyIn } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
@@ -54,7 +55,6 @@ type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
-  fairy: { label: 'Fairy blue', c: '#2f8bff' },
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
@@ -97,11 +97,11 @@ export type Settings = {
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
-  orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  orb: 'neural' | 'classic' | 'brain'; // neural = v3 particle orb (WebGL), classic = filament web, brain = Fairy's knowledge brain
 };
 
 const DEFAULTS: Settings = {
-  accent: 'fairy',
+  accent: 'ultron',
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -118,7 +118,7 @@ const DEFAULTS: Settings = {
   pauseMs: 1600,
   bargeIn: true,
   look: 'orb',
-  orb: 'neural',
+  orb: 'brain',
 };
 
 const LOCAL_MODEL = 'qwen3.5:2b';
@@ -152,13 +152,13 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
-    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'fairy' });
-    // Fairy-Ultron, once: Fairy blue instead of Ultron red (another colour can still be picked in Settings).
-    if (saved.fairy !== 1) Object.assign(saved, { fairy: 1, accent: 'fairy' });
+    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
-    if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    if (saved.orb !== 'neural' && saved.orb !== 'classic' && saved.orb !== 'brain') delete saved.orb;
+    // Fairy, once: the centre shows Fairy's knowledge brain (the orbs are still in Settings > Core).
+    if (saved.fairyBrain !== 1) Object.assign(saved, { fairyBrain: 1, orb: 'brain' });
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
-    if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
+    if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'brain' });
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
@@ -181,16 +181,16 @@ function systemPrompt(s: Settings, brief = false): string {
         '(keep English tech words in Latin letters). Never write Hindi words in Latin letters: the voice cannot say them.';
   if (brief)
     return (
-      'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
-      'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
+      'You are Fairy, a calm, precise personal AI assistant speaking out loud. ' +
+      'Asked who you are or who made you, say exactly: I am Fairy, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
       `${s.lang === 'hi-IN' ? language : 'Reply in English, or in Devanagari if the user speaks Hindi.'} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    'Your name is Fairy: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
+    'If asked who you are or who made you, say exactly: I am Fairy, an Artificial Intelligence created by your creator. ' +
     // Without this it gave that line to every question about OmniRoute, models or speed.
     'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
@@ -207,8 +207,8 @@ function cleanForSpeech(text: string, creator = ''): string {
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
     // directly), so rename it in the output. Swap models if this ever leaks.
-    .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Ultron')
-    .replace(/\bNemotron\b/gi, 'Ultron')
+    .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Fairy')
+    .replace(/\bNemotron\b/gi, 'Fairy')
     .replace(/\b(a |an )?(large )?language model\b/gi, 'an Artificial Intelligence')
     .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?/gi, by)
     // Creator name is applied here, on this PC only; the cloud model never sees it.
@@ -1095,7 +1095,7 @@ export function UltronPage() {
       // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
       const persona = [
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
-        { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
+        { role: 'assistant', content: `I am Fairy, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
       const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
@@ -1136,7 +1136,7 @@ export function UltronPage() {
       }
       if (!image && onPhone() && visionRef.current) {
         // No permission, or another app holds the camera: say so, or the AI answers without a picture.
-        const blind = 'My camera shows me nothing. Allow the camera for Ultron in Android’s settings, or close it and open it again.';
+        const blind = 'My camera shows me nothing. Allow the camera for Fairy in Android’s settings, or close it and open it again.';
         historyRef.current.pop(); // nobody answered this question
         say({ role: 'ultron', text: blind });
         go('speaking');
@@ -1404,11 +1404,11 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /\b(fairy|fairly|ferry|pairy|ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b|페어리|패어리|페리야/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.test(said)) return ignore('no “Fairy” wake word — turn it off in Settings to talk freely');
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
@@ -1657,9 +1657,37 @@ export function UltronPage() {
     const canvas = canvasRef.current!;
     // The v3 neural orb needs WebGL2; without it (or if chosen in Settings) the classic web is drawn.
     const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas) : null;
+    let brainCleanup = () => undefined as void;
     const g = orb ? null : canvas.getContext('2d');
     const buf = new Float32Array(1024);
-    const mesh = orb ? null : makeMesh();
+    const brain = settingsRef.current.orb === 'brain' ? new FairyBrain() : null;
+    const mesh = orb || brain ? null : makeMesh();
+    // Fairy's knowledge brain: its notes from the main PC, lit by what the main PC is doing.
+    let brainStop = false;
+    let brainLast = 0;
+    if (brain) {
+      const graph = () =>
+        fetch(`${hub()}/v1/fairy/graph`, { headers: authHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: Graph | null) => d && !brainStop && brain.load(d))
+          .catch(() => undefined);
+      const live = () =>
+        fetch(`${hub()}/v1/fairy/live?after=${brainLast}`, { headers: authHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { last: number; events: { kind: string; text: string; name?: string }[] } | null) => {
+            if (!d || brainStop) return;
+            if (brainLast) d.events.forEach((e) => brain.event(e.kind, e.text, e.name ?? ''));
+            brainLast = d.last || brainLast || 1;
+          })
+          .catch(() => undefined)
+          .finally(() => !brainStop && setTimeout(live, 1200));
+      void graph();
+      void live();
+      const regraph = setInterval(graph, 60_000);
+      const stopBrain = () => ((brainStop = true), clearInterval(regraph));
+      window.addEventListener('beforeunload', stopBrain);
+      brainCleanup = stopBrain;
+    }
     const orbParams = new OrbParams();
     const orbDemo = new URLSearchParams(window.location.search).has('orbdemo'); // tour of every state
     let orbState: OrbState = 'idle';
@@ -1747,6 +1775,11 @@ export function UltronPage() {
         });
         return;
       }
+      if (brain && g) {
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        brain.draw(g, size, p, lvl, ACCENTS[settingsRef.current.accent].c, matchMedia('(prefers-reduced-motion: reduce)').matches);
+        return;
+      }
       if (!g || !mesh) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
@@ -1773,6 +1806,7 @@ export function UltronPage() {
       ticker.terminate();
       cancelAnimationFrame(raf);
       orb?.dispose();
+      brainCleanup();
     };
   }, [finishUtterance, startRecorder, stopRecorder, settings.orb, orbRun]);
 
@@ -1783,7 +1817,7 @@ export function UltronPage() {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? 'Listening for “Fairy”'
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',
@@ -1811,7 +1845,7 @@ export function UltronPage() {
       )}
       {headKept.current && (
         <div className="jv-humanoid" style={covered || look !== 'humanoid' ? { display: 'none' } : shown !== look ? { opacity: 0 } : undefined} aria-hidden>
-          <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
+          <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Fairy humanoid" tabIndex={-1}
             // its own opaque origin: code it loads from the CDN can never call Ultron's API
             sandbox="allow-scripts"
             // Android shows a blank white page until it has loaded
@@ -1823,7 +1857,7 @@ export function UltronPage() {
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand">F·A·I·R·Y</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
+        <div className="jv-sub">Open Ultron 기반 · by Nitish</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
@@ -1869,7 +1903,7 @@ export function UltronPage() {
                 ))}
               </ol>
             ) : (
-              <p className="ph-empty">{link === 'synced' ? 'Nothing yet. Ask me to do something on your PC.' : 'Link your PC in Settings to see what Ultron does there.'}</p>
+              <p className="ph-empty">{link === 'synced' ? 'Nothing yet. Ask me to do something on your PC.' : 'Link your PC in Settings to see what Fairy does there.'}</p>
             )
           }
           pc={
@@ -1931,7 +1965,7 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
-          <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
+          <Tip text="Vision mode: show Fairy anything through your webcam" side="bottom">
             <button
               className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
               onClick={() => setVision((v) => !v)}
@@ -1941,7 +1975,7 @@ export function UltronPage() {
               <Eye size={18} />
             </button>
           </Tip>
-          <Tip text="Activity log: every tool Ultron used, newest first, with secrets hidden" side="bottom">
+          <Tip text="Activity log: every tool Fairy used, newest first, with secrets hidden" side="bottom">
             <button className="jv-icon" onClick={openActions} aria-label="Activity log">
               <History size={18} />
             </button>
@@ -1984,7 +2018,7 @@ export function UltronPage() {
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Fairy' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -2026,13 +2060,13 @@ export function UltronPage() {
                 </button>
               </Tip>
             )}
-            <Tip text="Vision mode: show Ultron anything through your webcam (one frame per question).">
+            <Tip text="Vision mode: show Fairy anything through your webcam (one frame per question).">
               <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
                 <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
               </button>
             </Tip>
             {!onPhone() && (
-              <Tip text="Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.">
+              <Tip text="Pilot mode: tell Fairy what to do and it drives your mouse and keyboard. Esc twice stops it.">
                 <button
                   className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
                   onClick={togglePilot}
@@ -2100,7 +2134,7 @@ export function UltronPage() {
           </div>
         </aside>
 
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing" aria-live="polite">
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Fairy is doing" aria-live="polite">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
             <h2>Now</h2>
             <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
@@ -2207,7 +2241,7 @@ export function UltronPage() {
             {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
           </button>
         </Tip>
-        <Tip text="Tools menu: everything Ultron can use, switched on or off. Type / to filter.">
+        <Tip text="Tools menu: everything Fairy can use, switched on or off. Type / to filter.">
           <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
             <LayoutGrid size={18} />
           </button>
@@ -2251,7 +2285,7 @@ export function UltronPage() {
                 <X size={18} />
               </button>
             </div>
-            <p className="jv-hint">Every tool Ultron used, newest first. Secrets and codes are hidden.</p>
+            <p className="jv-hint">Every tool Fairy used, newest first. Secrets and codes are hidden.</p>
             {actions.length === 0 && <p className="jv-hint">Nothing yet.</p>}
             <ol>
               {actions.map((a, i) => (
@@ -2274,9 +2308,9 @@ export function UltronPage() {
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
       {support && tour === null && (
         <div className="jv-scrim jv-tour-scrim" onClick={closeSupport}>
-          <section className="jv-panel jv-support" role="dialog" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
+          <section className="jv-panel jv-support" role="dialog" aria-label="Support Fairy" onClick={(e) => e.stopPropagation()}>
             <header className="jv-support-top">
-              <small>{month.done ? 'ULTRON // YOUR MONTH, WRAPPED' : 'ULTRON // HELLO, HUMAN'}</small>
+              <small>{month.done ? 'FAIRY // YOUR MONTH, WRAPPED' : 'FAIRY // HELLO, HUMAN'}</small>
               <button className="jv-icon" onClick={closeSupport} aria-label="Close" autoFocus>
                 <X size={18} />
               </button>
@@ -2387,7 +2421,7 @@ export function UltronPage() {
       )}
       {showSettings && !onPhone() && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+          <aside className="jv-drawer" role="dialog" aria-label="Fairy settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Settings</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
@@ -2423,7 +2457,7 @@ export function UltronPage() {
 
             <label>
               <span>Look</span>
-              <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.">
+              <Tip text="How Fairy looks on screen: the orb, or the full-screen humanoid sentinel.">
                 <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
                   <option value="orb">Orb</option>
                   <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
@@ -2435,6 +2469,7 @@ export function UltronPage() {
               <span>Core</span>
               <Tip text="The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.">
                 <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
+                  <option value="brain">Fairy 지식 뇌 (Obsidian 노트·배운 것·직원·업무)</option>
                   <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
                   <option value="classic">Classic web (lighter, no WebGL)</option>
                 </select>
@@ -2463,12 +2498,12 @@ export function UltronPage() {
 
             <label>
               <span>Language you speak</span>
-              <Tip text="The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.">
+              <Tip text="The language you speak to Fairy in. Hindi makes Fairy reply in Hindi.">
                 <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
                   <option value="en-IN">English (India)</option>
                   <option value="en-GB">English (UK)</option>
                   <option value="en-US">English (US)</option>
-                  <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                  <option value="hi-IN">Hindi (Fairy replies in Hindi)</option>
                   <option value="pt-BR">Português (Brasil)</option>
                 </select>
               </Tip>
@@ -2476,7 +2511,7 @@ export function UltronPage() {
 
             <label>
               <span>Voice engine</span>
-              <Tip text="How Ultron sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).">
+              <Tip text="How Fairy sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).">
                 <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
                   <option value="ultron">Ultron (deep, metallic)</option>
                   <option value="browser">Instant (browser neural voices)</option>
@@ -2519,7 +2554,7 @@ export function UltronPage() {
 
             <label>
               <span>Replies</span>
-              <Tip text="How long Ultron's spoken answers are: short and snappy, or detailed.">
+              <Tip text="How long Fairy's spoken answers are: short and snappy, or detailed.">
                 <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
                   <option value="short">Short and snappy</option>
                   <option value="detailed">Detailed</option>
@@ -2543,10 +2578,10 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <Tip text="While Ultron is speaking, start talking to interrupt it. Works best with headphones.">
+              <Tip text="While Fairy is speaking, start talking to interrupt it. Works best with headphones.">
                 <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
               </Tip>
-              <span>Interrupt Ultron by talking over it (best with headphones)</span>
+              <span>Interrupt Fairy by talking over it (best with headphones)</span>
             </label>
 
             <label>
@@ -2555,16 +2590,16 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <Tip text="Ultron starts listening on its own after each reply, without pressing Space or the mic button.">
+              <Tip text="Fairy starts listening on its own after each reply, without pressing Space or the mic button.">
                 <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
               </Tip>
               <span>Hands-free (start listening automatically without pressing Space)</span>
             </label>
             <label className="jv-check">
-              <Tip text="Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.">
+              <Tip text="Only start listening when you say “Fairy”. Follow-up questions within 30 seconds don’t need it again.">
                 <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               </Tip>
-              <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
+              <span>Say “Fairy” to start (follow-ups within 30 s don’t need it)</span>
             </label>
 
             <fieldset>
@@ -2609,7 +2644,7 @@ export function UltronPage() {
               </button>
               {pairing && (
                 <p className="jv-hint jv-pair">
-                  {pairing.address && <><LinkQr address={pairing.address} pairKey={pairing.key} /><br />On the phone: Ultron, Settings, Your PC, Linked to my PC, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.<br /></>}
+                  {pairing.address && <><LinkQr address={pairing.address} pairKey={pairing.key} /><br />On the phone: Fairy, Settings, Your PC, Linked to my PC, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.<br /></>}
                   PC address: {pairing.address ?? 'install Tailscale, sign in, then press Pair again'}
                   <br />
                   Pairing key: <code>{pairing.key}</code>
@@ -2618,7 +2653,7 @@ export function UltronPage() {
                       <br />
                       {pairing.link.state === 'ready' && `This PC is ready for your phone (port ${pairing.port}).`}
                       {pairing.link.state === 'allow' && <>Tailscale needs your OK once: <a href={pairing.link.url} target="_blank" rel="noreferrer">open its page</a>, allow it, then press Pair again.</>}
-                      {pairing.link.state === 'taken' && 'Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.'}
+                      {pairing.link.state === 'taken' && 'Another app already uses this PC’s Tailscale address, so Fairy left it alone. Your phone can’t connect until that app gives it up.'}
                       {pairing.link.state === 'manual' && <>Once, in a terminal on this PC: <code>tailscale serve --bg {pairing.port}</code></>}
                     </>
                   )}
@@ -2761,9 +2796,9 @@ function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: strin
 }
 
 const CSS = `
-.jv{--bg:#02050b;--panel:rgba(4,10,22,.42);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#e4f0ff;--muted:#95a9c9;
+.jv{--bg:#070203;--panel:rgba(18,4,6,.42);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#ffe8e4;--muted:#c49a95;
   position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text);
-  background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 14%,#04101f) 0%,var(--bg) 55%,#000 100%);
+  background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 14%,#160405) 0%,var(--bg) 55%,#000 100%);
   font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .jv *{box-sizing:border-box}
 .jv-grid{position:absolute;inset:0;pointer-events:none;
@@ -2828,7 +2863,7 @@ const CSS = `
    Amber, not red: nothing has been lost yet. */
 .jv-dead{position:relative;z-index:5;flex:none;align-self:center;margin:2px 24px 0;max-width:min(680px,calc(100% - 48px));
   padding:9px 14px;border:1px solid color-mix(in srgb,#f0b429 55%,transparent);border-radius:10px;
-  background:color-mix(in srgb,#f0b429 14%,#040a14);color:var(--text);font-size:13px;text-align:center}
+  background:color-mix(in srgb,#f0b429 14%,#12040a);color:var(--text);font-size:13px;text-align:center}
 .jv-dead b{color:#f0b429}
 .jv-dead code{margin-left:4px;padding:1px 5px;border-radius:5px;background:rgba(0,0,0,.35);font:12px "Cascadia Mono",Consolas,monospace}
 .jv-panel{display:flex;flex-direction:column;min-height:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 45%),var(--panel);backdrop-filter:blur(10px) saturate(1.2);box-shadow:0 10px 40px rgba(0,0,0,.45),inset 0 1px 0 color-mix(in srgb,var(--acc) 18%,transparent);position:relative;transition:padding .3s ease,box-shadow .3s ease}
@@ -2843,7 +2878,7 @@ const CSS = `
 .jv-line{flex:none;margin:0;font-size:15px;line-height:1.55}
 .jv-line b{display:block;font:600 11px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 .jv-ultron b{color:var(--acc)}
-.jv-system{color:#a8c8ff;font-size:13px}
+.jv-system{color:#ffb4a8;font-size:13px}
 .jv-hint{margin:0;color:var(--muted);font-size:14px}
 .jv-dots{animation:jv-blink 1s steps(2) infinite}
 .jv-sys{flex:none}
@@ -2895,7 +2930,7 @@ const CSS = `
 
 .jv-look-humanoid .jv-core-wrap{align-self:end;margin-bottom:6px}
 
-.jv-look-humanoid{background:#010206;--panel:rgba(2,4,10,.28)}
+.jv-look-humanoid{background:#030102;--panel:rgba(10,2,3,.28)}
 .jv-top{z-index:2}
 .jv-stage,.jv-bar{z-index:1}
 .jv-fold{display:flex;align-items:center;gap:10px;width:100%;min-height:28px;padding:0;border:0;background:none;color:var(--acc);cursor:pointer;font:inherit;text-align:left}

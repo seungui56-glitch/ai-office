@@ -531,6 +531,89 @@ def _notes(roots: list[Path]):
             yield root, f
 
 
+_LINK = re.compile(r"\[\[([^\]|#]+)")
+_TOK = re.compile(r"[0-9A-Za-z가-힣]{2,}")
+MAX_NODES = 420
+
+
+def build_graph(p: FairyPaths | None = None) -> dict[str, Any]:
+    """Fairy's knowledge as a brain: notes (Obsidian vault), lessons, staff, jobs, apps,
+    wired by [[links]], who works on what, and shared words. The HUD's centre draws it."""
+    p = p or locate()
+    nodes: dict[str, dict[str, Any]] = {"fairy": {"id": "fairy", "label": "Fairy", "kind": "core"}}
+    index = {"fairy": "fairy", "페어리": "fairy"}
+    texts: dict[str, str] = {}
+    edges: dict[tuple[str, str], bool] = {}
+
+    def link(a: str, b: str, weak: bool = False) -> None:
+        if a != b and a in nodes and b in nodes:
+            k = (a, b) if a < b else (b, a)
+            edges[k] = edges.get(k, True) and weak
+
+    files = []
+    for root in (p.vault, records_dir()):
+        if root.is_dir():
+            files += [(root, f) for _, f in _notes([root]) if "Log" not in f.relative_to(root).parts]
+    lessons = sorted((p.knowledge / "Lessons").glob("*.md"), key=lambda f: -f.stat().st_mtime)[:160] if (p.knowledge / "Lessons").is_dir() else []
+    files = sorted(files, key=lambda rf: -rf[1].stat().st_mtime)[: MAX_NODES - 60 - len(lessons)]
+    for root, f in files:
+        top = f.relative_to(root).parts[0]
+        kind = "daily" if top == "Daily" else "self" if top in ("Fairy", "fairy") else "note"
+        nid = "n:" + f.stem.lower()
+        nodes[nid] = {"id": nid, "label": f.stem, "kind": kind}
+        index.setdefault(f.stem.lower(), nid)
+        try:
+            texts[nid] = f.read_text(encoding="utf-8", errors="replace")[:20000]
+        except OSError:
+            texts[nid] = ""
+    st = _office_state(p)
+    for x in st.get("staff", []) or []:
+        nid = "s:" + str(x.get("id", x.get("name", "")))
+        nodes[nid] = {"id": nid, "label": str(x.get("name", "")), "kind": "staff", "sub": str(x.get("role", ""))}
+        index[str(x.get("name", "")).lower()] = nid
+    for f in lessons:
+        nid = "k:" + f.stem.lower()
+        nodes[nid] = {"id": nid, "label": re.sub(r"^\d{4}-\d{2}-\d{2} ", "", f.stem), "kind": "lesson"}
+        index.setdefault(f.stem.lower(), nid)
+        try:
+            texts[nid] = f.read_text(encoding="utf-8", errors="replace")[:20000]
+        except OSError:
+            texts[nid] = ""
+    for name, a in (p.json("apps.json", {}) or {}).items():
+        nid = "a:" + str(name).lower()
+        nodes[nid] = {"id": nid, "label": str(name), "kind": "app", "sub": str((a or {}).get("desc", "")) if isinstance(a, dict) else ""}
+        index.setdefault(str(name).lower(), nid)
+    for j in st.get("jobs", []) or []:
+        if j.get("status") in ("queued", "running", "waiting", "review"):
+            nid = "j:" + str(j.get("id"))
+            nodes[nid] = {"id": nid, "label": str(j.get("title", "")), "kind": "job", "sub": str(j.get("status"))}
+
+    for nid, text in texts.items():  # [[wiki links]] = strong
+        for l in _LINK.findall(text):
+            link(nid, index.get(l.strip().lower(), ""))
+    for nid, n in nodes.items():
+        if n["kind"] in ("self", "staff", "job", "app"):
+            link(nid, "fairy")
+    for j in st.get("jobs", []) or []:
+        for stp in j.get("steps", []) or []:
+            link("j:" + str(j.get("id")), "s:" + str(stp.get("staff_id")))
+    days = sorted(n for n, m in nodes.items() if m["kind"] == "daily")
+    for a, b in zip(days, days[1:]):
+        link(a, b, weak=True)
+    deg: dict[str, int] = {}
+    for a, b in edges:
+        deg[a] = deg.get(a, 0) + 1
+        deg[b] = deg.get(b, 0) + 1
+    toks = {nid: {t.lower() for t in _TOK.findall(nodes[nid]["label"]) if not t.isdigit()} for nid in texts}
+    for a in toks:  # loosely tie lonely notes to ones that share words in their titles
+        if deg.get(a, 0) >= 3 or not toks[a]:
+            continue
+        best = sorted(((len(toks[a] & toks[b]), b) for b in toks if b != a and toks[a] & toks[b]), reverse=True)[:2]
+        for _, b in best:
+            link(a, b, weak=True)
+    return {"nodes": list(nodes.values()), "edges": [[a, b, w] for (a, b), w in edges.items()]}
+
+
 def run_import(p: FairyPaths, db_path: Path | None = None, shortcut_dir: Path | None = None) -> ImportReport:
     rep = ImportReport()
     rep.persona, call = write_persona(p)

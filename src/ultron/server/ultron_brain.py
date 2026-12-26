@@ -2500,7 +2500,7 @@ def _check(request: Request, json_body: bool = False) -> None:
     from ultron import fairy_live, owner_lock, phone_link
 
     origin = request.headers.get("origin")
-    keyed = phone_link.verify(request.headers.get(phone_link.HEADER))
+    keyed = phone_link.keyed(request.headers)
     # The Fairy remote page (sub PC) is served by this PC itself, over Tailscale:
     # its own origin is allowed, but only together with the pairing key.
     same = keyed and origin is not None and phone_link.host_of(origin.split("//", 1)[-1]) == phone_link.host_of(request.headers.get("host"))
@@ -3606,6 +3606,19 @@ def fairy_live_stream(request: Request, after: int = 0) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@ultron_router.get("/v1/fairy/graph")
+def fairy_graph(request: Request) -> dict[str, Any]:
+    """Fairy's knowledge brain (notes, lessons, staff, jobs, apps) for the HUD's centre."""
+    _check(request)
+    from ultron import fairy
+
+    try:
+        return fairy.build_graph()
+    except Exception:
+        logger.warning("Fairy graph failed", exc_info=True)
+        return {"nodes": [{"id": "fairy", "label": "Fairy", "kind": "core"}], "edges": []}
 
 
 @ultron_router.get("/v1/fairy/live/screen.jpg")

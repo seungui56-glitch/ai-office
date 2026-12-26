@@ -217,3 +217,15 @@ def test_schedule_shortcuts_brief_and_telegram_move_too(home):
     assert fairy.telegram_link(p, keys, cfg) == "봇 토큰과 대화방 옮김"
     assert keys["TELEGRAM_BOT_TOKEN"] == "123:abc" and 'allowed_chat_ids = "42"' in cfg.read_text()
     assert "이미 있어" in fairy.telegram_link(p, keys, cfg)
+
+
+def test_knowledge_graph_from_vault(home):
+    p = fairy.locate(home / "FairyVault", home / "FairyKnowledge")
+    (home / "FairyVault" / "애니 분석.md").write_text("animebrain 결과 [[작화 노트]]", encoding="utf-8")
+    (home / "FairyVault" / "작화 노트.md").write_text("선과 색", encoding="utf-8")
+    g = fairy.build_graph(p)
+    ids = {n["id"]: n for n in g["nodes"]}
+    assert ids["fairy"]["kind"] == "core"
+    assert ids["n:애니 분석"]["label"] == "애니 분석"
+    pairs = {tuple(sorted(e[:2])) for e in g["edges"]}
+    assert tuple(sorted(("n:애니 분석", "n:작화 노트"))) in pairs
