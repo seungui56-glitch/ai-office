@@ -1,4 +1,4 @@
-# Fairy-Ultron: installs Ultron (the base) with only the local Ollama model, no cloud keys,
+﻿# Fairy-Ultron: installs Ultron (the base) with only the local Ollama model, no cloud keys,
 # analytics off, then moves Fairy's persona, notes, analyses, office records and registered
 # programs in, and asks which brain to use (Claude or the local model).
 #
