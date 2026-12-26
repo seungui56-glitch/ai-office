@@ -17,7 +17,7 @@ PW=${KEYSTORE_PASS:-fairy-android}
 VER=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
 OUT=$ROOT/dist/android
 MAN=src-tauri/gen/android/app/src/main/AndroidManifest.xml
-APK_DIR=src-tauri/gen/android/app/build/outputs/apk/arm64/release
+APK_DIR=src-tauri/gen/android/app/build/outputs/apk/universal/release
 mkdir -p "$OUT"
 
 (cd "$ROOT/frontend" && npm run build:tauri >/dev/null)
