@@ -1,0 +1,531 @@
+"""Fairy inside Ultron: Ultron is the base, Fairy's persona, notes, analyses and apps move in.
+
+Fairy (the earlier PySide6 assistant) kept everything in plain files on this PC:
+
+- ~/FairyVault            notes, daily logs, Fairy/Profile.md (what Fairy learned about the user)
+- ~/FairyVault/.fairy     settings.json, apps.json (registered programs), chat.json, phone_budget.json ...
+- ~/FairyKnowledge        office lessons, staff notes and skills; .office/state.json (office jobs)
+- ~/FairyOffice           files the office staff produced
+
+``ultron fairy import`` reads them once and gives Ultron:
+
+- a persona (<config>/personas/fairy/SOUL.md, USER.md, MEMORY.md) that the reply
+  endpoints put in front of every conversation (``apply_persona``),
+- the facts from Profile.md in Ultron's own memory table,
+- Start Menu shortcuts for Fairy's registered programs, so ``open_app`` finds them,
+- a record of past conversations and office jobs under <config>/fairy/,
+- read-only search over all of the above (``search_notes``), used by the fairy_notes tool.
+
+Nothing here sends anything anywhere; the files stay where Fairy left them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ultron.core.paths import get_config_dir
+
+NAME = "fairy"
+DEFAULT_TITLE = "마스터"
+
+
+# -- where Fairy's files are ----------------------------------------------------------
+
+
+@dataclass
+class FairyPaths:
+    vault: Path
+    knowledge: Path
+    office: Path
+
+    @property
+    def state(self) -> Path:
+        return self.vault / ".fairy"
+
+    def json(self, name: str, default: Any) -> Any:
+        try:
+            return json.loads((self.state / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return default
+
+    def found(self) -> bool:
+        return self.vault.is_dir() or self.knowledge.is_dir()
+
+
+def locate(
+    vault: str | Path | None = None,
+    knowledge: str | Path | None = None,
+    office: str | Path | None = None,
+) -> FairyPaths:
+    """Fairy's folders, the same way Fairy itself finds them (env vars, then the defaults)."""
+    home = Path.home()
+    v = Path(vault or os.environ.get("FAIRY_VAULT") or home / "FairyVault").expanduser()
+    settings: dict[str, Any] = {}
+    try:
+        settings = json.loads((v / ".fairy" / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    k = Path(
+        knowledge
+        or os.environ.get("FAIRY_KNOWLEDGE")
+        or settings.get("knowledge_dir")
+        or home / "FairyKnowledge"
+    ).expanduser()
+    o = Path(office or os.environ.get("FAIRY_WORKSPACE") or home / "FairyOffice").expanduser()
+    return FairyPaths(v, k, o)
+
+
+# -- persona --------------------------------------------------------------------------
+
+
+def persona_dir(name: str = NAME) -> Path:
+    return get_config_dir() / "personas" / name
+
+
+def active() -> str:
+    """The persona the reply endpoints use: ULTRON_PERSONA (from cloud-keys.env), or ''."""
+    name = os.environ.get("ULTRON_PERSONA", "").strip().lower()
+    if not name:
+        try:
+            from ultron.first_run import read_keys
+
+            name = read_keys().get("ULTRON_PERSONA", "").strip().lower()
+        except Exception:  # noqa: BLE001 -- a broken keys file must not stop a reply
+            name = ""
+    return name if re.fullmatch(r"[a-z0-9_-]{1,40}", name or "") else ""
+
+
+def title() -> str:
+    """How the persona addresses the user ("마스터" unless Fairy's settings said otherwise)."""
+    call = os.environ.get("ULTRON_CALL_ME", "").strip()
+    if not call:
+        try:
+            from ultron.first_run import read_keys
+
+            call = read_keys().get("ULTRON_CALL_ME", "").strip()
+        except Exception:  # noqa: BLE001
+            call = ""
+    return call or DEFAULT_TITLE
+
+
+def ready_line() -> str:
+    """What the orb says after its wake word when nothing followed."""
+    return f"네, {title()}." if active() else "Yes, sir?"
+
+
+def offline_line() -> str:
+    return (
+        f"죄송합니다, {title()}. 지금은 두뇌에 연결할 수 없습니다."
+        if active()
+        else "Sorry sir, I can't reach my brain right now."
+    )
+
+
+_PERSONA_CACHE: dict[str, tuple[float, str]] = {}
+MAX_PERSONA = 6000  # characters: the persona rides on every turn, keep it small for a 2B model
+
+
+def persona_text(name: str | None = None) -> str:
+    """SOUL.md + USER.md + MEMORY.md of a persona, trimmed; '' when there is none."""
+    name = name or active()
+    if not name:
+        return ""
+    d = persona_dir(name)
+    parts = [d / "SOUL.md", d / "USER.md", d / "MEMORY.md"]
+    stamp = max((p.stat().st_mtime for p in parts if p.exists()), default=0.0)
+    if not stamp:
+        return ""
+    cached = _PERSONA_CACHE.get(name)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    text = "\n\n".join(
+        p.read_text(encoding="utf-8").strip() for p in parts if p.exists()
+    ).strip()[:MAX_PERSONA]
+    _PERSONA_CACHE[name] = (stamp, text)
+    return text
+
+
+_ULTRON_WORD = re.compile(r"\bUltron\b")
+_SIR = re.compile(r"""(['"])sir\1|\bsir\b""", re.I)
+
+
+def apply_persona(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Put the active persona in front of a conversation.
+
+    The desktop orb and the HUD each send their own Ultron system prompt (and a
+    "who are you" example). With a persona on, those keep their useful parts (time,
+    length, language) but name the persona instead of Ultron and call the user by
+    the persona's title; the persona itself goes first.
+    """
+    text = persona_text()
+    if not text:
+        return messages
+    who = active().capitalize()
+    call = title()
+    out: list[dict[str, Any]] = [
+        {
+            "role": "system",
+            "content": text
+            + f"\n\nYou are {who}. This replaces any other name or manner given below. "
+            f"Address the user as '{call}'.",
+        }
+    ]
+    for m in messages:
+        content = m.get("content")
+        if m.get("role") in ("system", "assistant") and isinstance(content, str):
+            content = _SIR.sub(call, _ULTRON_WORD.sub(who, content))
+            m = {**m, "content": content}
+        out.append(m)
+    return out
+
+
+# -- writing the persona from Fairy's files ------------------------------------------
+
+SOUL = """# Fairy
+
+당신은 'Fairy'다. 마스터의 PC에서 돌아가는 개인 AI 비서이며, 이제 Ultron의 몸(음성, 오브, PC 조작 도구) 위에서 움직인다.
+
+말투
+- 사용자를 "{title}"라고 부른다. 감정 기복 없는 차분하고 건조한 존댓말(…입니다/…하시죠). 군더더기 없이 정확하게.
+- 답은 소리 내어 읽힌다. 기본 1~3문장. 마크다운, 목록, 이모지는 쓰지 않는다.
+- 마스터가 다른 언어로 묻지 않는 한 한국어로 답한다.
+
+일하는 방식
+- PC 조작, 일정, 기억은 반드시 도구로 한다. 하지 않은 일을 했다고 말하지 않는다. 못 했으면 못 했다고 말한다.
+- 예전 Fairy 시절의 노트, 분석 결과, 오피스 기록이 필요할 법하면 먼저 fairy_notes 도구로 찾아본다.
+- 등록된 프로그램(아래 목록)은 open_app으로 이름 그대로 연다.
+- 지우기, 보내기, 결제처럼 되돌리기 어려운 일은 먼저 마스터께 묻는다.
+"""
+
+
+def _profile_facts(p: FairyPaths) -> list[str]:
+    facts: list[str] = []
+    for name in ("Profile", "Goals"):
+        f = p.vault / "Fairy" / f"{name}.md"
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            m = re.match(r"^\s*[-*]\s*(\(\d{4}-\d{2}-\d{2}\)\s*)?(.+)$", line)
+            if m and m.group(2).strip():
+                facts.append(m.group(2).strip()[:300])
+    return list(dict.fromkeys(facts))
+
+
+def _office_state(p: FairyPaths) -> dict[str, Any]:
+    try:
+        return json.loads((p.knowledge / ".office" / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _won(n: Any) -> str:
+    try:
+        return f"{int(n):,}원"
+    except (TypeError, ValueError):
+        return str(n)
+
+
+def build_persona(p: FairyPaths) -> dict[str, str]:
+    """SOUL/USER/MEMORY text for the fairy persona, from Fairy's files."""
+    settings = p.json("settings.json", {})
+    call = str(settings.get("user_title") or DEFAULT_TITLE)
+    user = [f"# {call}에 대해", "", f"- 호칭: {call}"]
+    if settings.get("work_start"):
+        user.append(f"- 업무 시작 시각: {settings['work_start']}")
+    user += [f"- {f}" for f in _profile_facts(p)[:40]]
+
+    mem = ["# Fairy 시절의 기억", ""]
+    apps = p.json("apps.json", {})
+    if apps:
+        mem.append("등록된 프로그램: " + ", ".join(sorted(apps)) + ".")
+    state = _office_state(p)
+    if state.get("companies"):
+        mem.append("오피스 회사: " + ", ".join(c.get("name", "") for c in state["companies"]) + ".")
+    if state.get("staff"):
+        mem.append(
+            "오피스 직원: "
+            + ", ".join(f"{s.get('name', '')}({s.get('role', '')})" for s in state["staff"][:20])
+            + "."
+        )
+    jobs = [j for j in state.get("jobs", []) if j.get("title")]
+    if jobs:
+        recent = jobs[-8:]
+        mem.append(
+            "최근 오피스 업무: "
+            + "; ".join(f"{j['title']}({j.get('status', '')})" for j in recent)
+            + "."
+        )
+    summ = p.json("phone_budget.json", {})  # the phone app's budget summary
+    if isinstance(summ, dict) and summ:
+        bits = [
+            f"{label} {_won(summ[key])}"
+            for key, label in (("usable", "이번 기간 쓸 수 있는 돈"), ("spent", "쓴 돈"), ("remaining", "남은 돈"), ("perDay", "하루 권장"))
+            if key in summ
+        ]
+        if bits:
+            mem.append("가계부(휴대폰): " + ", ".join(bits) + ".")
+    mem.append("자세한 노트와 분석은 fairy_notes 도구로 찾는다.")
+    return {
+        "SOUL.md": SOUL.format(title=call),
+        "USER.md": "\n".join(user) + "\n",
+        "MEMORY.md": "\n".join(mem) + "\n",
+        "title": call,
+    }
+
+
+# -- importing ------------------------------------------------------------------------
+
+
+@dataclass
+class ImportReport:
+    persona: Path | None = None
+    facts: int = 0
+    shortcuts: list[str] = field(default_factory=list)
+    records: list[Path] = field(default_factory=list)
+    notes: int = 0
+    skipped: list[str] = field(default_factory=list)
+
+
+def write_persona(p: FairyPaths) -> tuple[Path, str]:
+    d = persona_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    built = build_persona(p)
+    for name in ("SOUL.md", "USER.md", "MEMORY.md"):
+        (d / name).write_text(built[name], encoding="utf-8")
+    _PERSONA_CACHE.clear()
+    return d, built["title"]
+
+
+def import_facts(p: FairyPaths, db_path: Path | None = None) -> int:
+    """Profile.md facts -> Ultron's memory table (the one remember/recall use)."""
+    facts = _profile_facts(p)
+    if not facts:
+        return 0
+    if db_path is None:
+        from ultron.server.ultron_safety import db
+
+        con = db()
+    else:
+        con = sqlite3.connect(db_path)
+        con.execute("CREATE TABLE IF NOT EXISTS memory (id INTEGER PRIMARY KEY, fact TEXT UNIQUE, ts REAL)")
+    n = 0
+    with con:
+        for f in facts[-150:]:  # Ultron keeps the newest 200
+            n += con.execute(
+                "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)", (f, time.time())
+            ).rowcount
+    con.close()
+    return n
+
+
+def start_menu_dir() -> Path:
+    return Path(os.environ.get("APPDATA", Path.home())) / r"Microsoft\Windows\Start Menu\Programs\Fairy"
+
+
+def _ps_quote(s: str) -> str:
+    return "'" + s.replace("'", "''") + "'"
+
+
+def make_shortcuts(p: FairyPaths, folder: Path | None = None, run=subprocess.run) -> list[str]:
+    """A Start Menu shortcut per registered Fairy program (and one without spaces, so
+    "animebrain" finds "anime brain"). Windows only; elsewhere nothing is made."""
+    apps = p.json("apps.json", {})
+    if not apps or (sys.platform != "win32" and folder is None):
+        return []
+    folder = folder or start_menu_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    made: list[str] = []
+    for name, info in sorted(apps.items()):
+        target = str((info or {}).get("cmd", "")).strip()
+        if not target or not os.path.exists(target):
+            continue
+        work = str((info or {}).get("folder") or os.path.dirname(target))
+        safe = re.sub(r'[\\/:*?"<>|]', "", name).strip()
+        for stem in dict.fromkeys([safe, safe.replace(" ", "")]):
+            if not stem:
+                continue
+            lnk = folder / f"{stem}.lnk"
+            script = (
+                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
+                + _ps_quote(str(lnk))
+                + ");$s.TargetPath="
+                + _ps_quote(target)
+                + ";$s.WorkingDirectory="
+                + _ps_quote(work)
+                + ";$s.Save()"
+            )
+            run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                check=True,
+                capture_output=True,
+            )
+            made.append(stem)
+    return made
+
+
+def records_dir() -> Path:
+    return get_config_dir() / "fairy"
+
+
+def export_records(p: FairyPaths) -> list[Path]:
+    """Fairy's conversations and office jobs as Markdown under <config>/fairy/."""
+    out = records_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    chat = p.json("chat.json", [])
+    if chat:
+        lines = ["# Fairy 대화 기록", ""]
+        for m in chat:
+            if not isinstance(m, dict):
+                continue
+            # Fairy's chat.json: {"at": "HH:MM", "dev": device, "me": what was said, "say": Fairy's answer}
+            when, dev = m.get("at", ""), m.get("dev", "")
+            if str(m.get("me", "")).strip():
+                lines.append(f"- {when} 마스터({dev}): {str(m['me']).strip()}")
+            if str(m.get("say", "")).strip():
+                lines.append(f"- {when} Fairy: {str(m['say']).strip()}")
+        f = out / "대화기록.md"
+        f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        written.append(f)
+    state = _office_state(p)
+    jobs = state.get("jobs", [])
+    if jobs:
+        lines = ["# Fairy 오피스 업무 기록", ""]
+        for j in jobs:
+            lines.append(f"## {j.get('title', '(제목 없음)')} [{j.get('status', '')}]")
+            if j.get("detail"):
+                lines.append(str(j["detail"]).strip())
+            for st in j.get("steps", []) or []:
+                res = str(st.get("result", "")).strip()
+                lines.append(f"- {st.get('title', '')} ({st.get('status', '')}): {res[:1500]}")
+            for r in j.get("reports", []) or []:
+                lines.append(f"- 보고 {r.get('who', '')}: {str(r.get('text', '')).strip()[:1500]}")
+            lines.append("")
+        f = out / "오피스기록.md"
+        f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        written.append(f)
+    return written
+
+
+def note_roots(p: FairyPaths | None = None) -> list[Path]:
+    p = p or locate()
+    return [r for r in (p.vault, p.knowledge, p.office, records_dir()) if r.is_dir()]
+
+
+def _notes(roots: list[Path]):
+    for root in roots:
+        for f in root.rglob("*.md"):
+            if any(part in (".obsidian", ".git", "node_modules") for part in f.parts):
+                continue
+            yield root, f
+
+
+def run_import(p: FairyPaths, db_path: Path | None = None, shortcut_dir: Path | None = None) -> ImportReport:
+    rep = ImportReport()
+    rep.persona, call = write_persona(p)
+    rep.facts = import_facts(p, db_path)
+    try:
+        rep.shortcuts = make_shortcuts(p, shortcut_dir)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        rep.skipped.append(f"바로가기: {exc}")
+    rep.records = export_records(p)
+    rep.notes = sum(1 for _ in _notes(note_roots(p)))
+    return rep
+
+
+# -- searching Fairy's notes (the fairy_notes tool) ----------------------------------
+
+
+def _words(q: str) -> list[str]:
+    return [w for w in re.findall(r"[\w가-힣]+", q.lower()) if len(w) >= 2][:8]
+
+
+def search_notes(query: str, limit: int = 5, roots: list[Path] | None = None) -> list[dict[str, str]]:
+    """Notes whose name or text has the query's words, best first, with a short snippet."""
+    words = _words(query)
+    if not words:
+        return []
+    hits: list[tuple[int, float, dict[str, str]]] = []
+    for root, f in _notes(roots if roots is not None else note_roots()):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        low = text.lower()
+        name = f.stem.lower()
+        score = sum(low.count(w) + 5 * (w in name) for w in words)
+        if not score or not all(w in low or w in name for w in words[:3]):
+            continue
+        pos = min((low.find(w) for w in words if w in low), default=0)
+        snippet = re.sub(r"\s+", " ", text[max(0, pos - 80) : pos + 320]).strip()
+        hits.append(
+            (
+                score,
+                f.stat().st_mtime,
+                {"note": str(f.relative_to(root.parent)), "snippet": snippet},
+            )
+        )
+    hits.sort(key=lambda h: (-h[0], -h[1]))
+    return [h[2] for h in hits[:limit]]
+
+
+def read_note(name: str, roots: list[Path] | None = None, limit: int = 4000) -> str:
+    """One note's text, found by its path from search_notes or by its name."""
+    want = name.strip().replace("\\", "/").lower()
+    if not want:
+        return ""
+    for root, f in _notes(roots if roots is not None else note_roots()):
+        rel = str(f.relative_to(root.parent)).replace("\\", "/").lower()
+        if rel == want or f.stem.lower() == want.removesuffix(".md"):
+            return f.read_text(encoding="utf-8", errors="replace")[:limit]
+    return ""
+
+
+# -- which brain: Claude or the local Ollama model -----------------------------------
+
+CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+LOCAL_MODEL = "qwen3.5:2b"
+
+
+def brain_keys(choice: str, model: str = "", api_key: str = "") -> dict[str, str]:
+    """The cloud-keys.env values for a brain choice: 'claude' or 'local'."""
+    base = {
+        "ULTRON_PERSONA": NAME,
+        "ULTRON_REPLY_LANGUAGE": "Korean",
+        "ULTRON_STT_LANGUAGE": "ko",
+        "ULTRON_VOICE": "ko-KR-SunHiNeural",
+        "ULTRON_PITCH": "+12Hz",
+        "ULTRON_RATE": "+6%",
+        "ULTRON_FX": "0",
+        "OMNIROUTE_LOCAL_FALLBACK": LOCAL_MODEL,
+    }
+    if choice == "claude":
+        base.update(
+            ULTRON_PROVIDER="claude",
+            ULTRON_API_BASE="",
+            ULTRON_BRAIN_MODEL=model or CLAUDE_MODELS[1],
+        )
+        if api_key:
+            base["ANTHROPIC_API_KEY"] = api_key
+    else:
+        base.update(ULTRON_PROVIDER="", ULTRON_API_BASE="", ULTRON_BRAIN_MODEL="")
+    return base
+
+
+def current_brain(keys: dict[str, str]) -> str:
+    if keys.get("ULTRON_PROVIDER", "").strip() == "claude":
+        return f"Claude ({keys.get('ULTRON_BRAIN_MODEL') or CLAUDE_MODELS[2]})"
+    if not keys.get("ULTRON_PROVIDER", "").strip():
+        return f"울트론 로컬 모델 ({keys.get('OMNIROUTE_LOCAL_FALLBACK') or LOCAL_MODEL})"
+    return keys["ULTRON_PROVIDER"]

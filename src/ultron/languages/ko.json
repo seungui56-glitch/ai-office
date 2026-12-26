@@ -1,0 +1,14 @@
+{
+  "code": "ko",
+  "name": "Korean",
+  "script": "[\uac00-\ud7a3]",
+  "tts_voice": "ko-KR-SunHiNeural",
+  "yes": "네|예|응|그래|좋아|진행해|보내|해줘",
+  "yes_and": "네|응|그래",
+  "no": "아니|아뇨|하지 ?마|취소|그만",
+  "remember": "기억해|기억 ?해 ?줘|외워",
+  "forget": "잊어|지워 ?줘",
+  "remind": "알림|리마인드|깨워|알려 ?줘",
+  "latin_words": [],
+  "checked_by": "Fairy-Ultron merge; to be confirmed by the user (Korean speaker) before relying on it"
+}

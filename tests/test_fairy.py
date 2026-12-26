@@ -1,0 +1,185 @@
+"""Fairy inside Ultron: persona, import of Fairy's files, notes search, brain choice."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+import pytest
+from click.testing import CliRunner
+
+from ultron import fairy, first_run
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """An Ultron config dir and Fairy's three folders, as Fairy leaves them."""
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "oj"))
+    for k in ("ULTRON_PERSONA", "ULTRON_CALL_ME", "FAIRY_VAULT", "FAIRY_KNOWLEDGE", "FAIRY_WORKSPACE"):
+        monkeypatch.delenv(k, raising=False)
+    fairy._PERSONA_CACHE.clear()
+    vault, know, office = tmp_path / "FairyVault", tmp_path / "FairyKnowledge", tmp_path / "FairyOffice"
+    (vault / ".fairy").mkdir(parents=True)
+    (vault / "Fairy").mkdir()
+    (vault / "Notes").mkdir()
+    (know / ".office").mkdir(parents=True)
+    office.mkdir()
+    app = tmp_path / "anime brain"
+    app.mkdir()
+    (app / "start.bat").write_text("@echo off")
+    (vault / ".fairy" / "settings.json").write_text(json.dumps({"user_title": "마스터", "work_start": "10:00"}))
+    (vault / ".fairy" / "apps.json").write_text(
+        json.dumps({"anime brain": {"cmd": str(app / "start.bat"), "desc": "", "folder": str(app), "window": ""}})
+    )
+    (vault / ".fairy" / "chat.json").write_text(
+        json.dumps([{"at": "10:01", "dev": "휴대폰", "me": "오늘 일정", "say": "오늘은 회의가 있습니다."}], ensure_ascii=False)
+    )
+    (vault / ".fairy" / "phone_budget.json").write_text(
+        json.dumps({"usable": 900000, "spent": 120000, "remaining": 780000, "perDay": 40000, "level": "ok"})
+    )
+    (vault / "Fairy" / "Profile.md").write_text(
+        "# Fairy가 마스터에 대해 배운 것\n\n- (2026-11-02) 커피는 아메리카노\n- (2026-11-03) 애니 분석을 좋아함\n",
+        encoding="utf-8",
+    )
+    (vault / "Notes" / "귀멸 3화 분석.md").write_text(
+        "# 귀멸 3화 분석\n\nanime brain 결과: 전투 장면 작화 밀도가 높다.\n", encoding="utf-8"
+    )
+    (know / ".office" / "state.json").write_text(
+        json.dumps(
+            {
+                "companies": [{"id": "c1", "name": "Fairy 오피스"}],
+                "staff": [{"id": "s1", "name": "모모", "role": "리서치"}],
+                "jobs": [
+                    {
+                        "id": "j1",
+                        "title": "영상 분석",
+                        "status": "done",
+                        "detail": "animebrain으로 분석",
+                        "steps": [{"title": "조종", "status": "done", "result": "분석 완료"}],
+                        "reports": [{"who": "모모", "text": "정리했습니다"}],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_import_moves_fairy_in(home):
+    p = fairy.locate(home / "FairyVault", home / "FairyKnowledge", home / "FairyOffice")
+    rep = fairy.run_import(p, db_path=home / "u.db", shortcut_dir=home / "menu")
+    soul = (rep.persona / "SOUL.md").read_text(encoding="utf-8")
+    mem = (rep.persona / "MEMORY.md").read_text(encoding="utf-8")
+    user = (rep.persona / "USER.md").read_text(encoding="utf-8")
+    assert "Fairy" in soul and '"마스터"' in soul and "fairy_notes" in soul
+    assert "anime brain" in mem and "모모(리서치)" in mem and "영상 분석(done)" in mem and "780,000원" in mem
+    assert "커피는 아메리카노" in user and "10:00" in user
+    facts = [r[0] for r in sqlite3.connect(home / "u.db").execute("SELECT fact FROM memory ORDER BY id")]
+    assert facts == ["커피는 아메리카노", "애니 분석을 좋아함"] and rep.facts == 2
+    assert fairy.import_facts(p, home / "u.db") == 0  # running it again adds nothing twice
+    chat = (fairy.records_dir() / "대화기록.md").read_text(encoding="utf-8")
+    office = (fairy.records_dir() / "오피스기록.md").read_text(encoding="utf-8")
+    assert "마스터(휴대폰): 오늘 일정" in chat and "Fairy: 오늘은 회의가 있습니다." in chat
+    assert "## 영상 분석 [done]" in office and "분석 완료" in office and "모모: 정리했습니다" in office
+    assert rep.notes >= 4
+
+
+def test_shortcuts_for_registered_programs(home):
+    p = fairy.locate(home / "FairyVault")
+    calls = []
+    made = fairy.make_shortcuts(p, home / "menu", run=lambda cmd, **k: calls.append(cmd))
+    assert made == ["anime brain", "animebrain"]  # "animebrain" also finds it
+    assert all(c[0] == "powershell" and "CreateShortcut" in c[-1] and "start.bat" in c[-1] for c in calls)
+    assert "'" + str(home / "menu" / "animebrain.lnk").replace("'", "''") + "'" in calls[1][-1]
+
+
+def test_persona_replaces_ultron_only_when_on(home, monkeypatch):
+    p = fairy.locate(home / "FairyVault", home / "FairyKnowledge")
+    fairy.write_persona(p)
+    msgs = [
+        {"role": "system", "content": "You are Ultron. Address the user as 'sir'."},
+        {"role": "assistant", "content": "I am Ultron, sir, an Artificial Intelligence."},
+        {"role": "user", "content": "Ultron 켜 줘"},
+    ]
+    assert fairy.apply_persona(msgs) is msgs  # no persona: unchanged
+    assert fairy.ready_line() == "Yes, sir?"
+    monkeypatch.setenv("ULTRON_PERSONA", "fairy")
+    out = fairy.apply_persona(msgs)
+    assert out[0]["role"] == "system" and "당신은 'Fairy'" in out[0]["content"] and "'마스터'" in out[0]["content"]
+    assert out[1]["content"] == "You are Fairy. Address the user as 마스터."
+    assert out[2]["content"] == "I am Fairy, 마스터, an Artificial Intelligence."
+    assert out[3] == msgs[2]  # what the user said is never rewritten
+    assert fairy.ready_line() == "네, 마스터." and "마스터" in fairy.offline_line()
+
+
+def test_persona_name_comes_from_the_keys_file(home, monkeypatch):
+    first_run.write_keys({"ULTRON_PERSONA": "fairy", "ULTRON_CALL_ME": "주인님"})
+    assert fairy.active() == "fairy" and fairy.title() == "주인님"
+    first_run.write_keys({"ULTRON_PERSONA": "../../etc"})
+    assert fairy.active() == ""  # only a plain name, never a path
+
+
+def test_notes_search_and_read(home):
+    roots = [home / "FairyVault", home / "FairyKnowledge"]
+    hits = fairy.search_notes("귀멸 분석", roots=roots)
+    assert hits and hits[0]["note"].replace("\\", "/") == "FairyVault/Notes/귀멸 3화 분석.md"
+    assert "작화 밀도" in hits[0]["snippet"]
+    assert "작화 밀도" in fairy.read_note(hits[0]["note"], roots=roots)
+    assert "작화 밀도" in fairy.read_note("귀멸 3화 분석", roots=roots)
+    assert fairy.search_notes("없는단어조합", roots=roots) == [] and fairy.read_note("", roots=roots) == ""
+
+
+def test_fairy_tools_answer_as_untrusted_notes(home, monkeypatch):
+    from ultron.server import fairy_tools
+
+    monkeypatch.setenv("FAIRY_VAULT", str(home / "FairyVault"))
+    monkeypatch.setenv("FAIRY_KNOWLEDGE", str(home / "FairyKnowledge"))
+    r = fairy_tools.run("fairy_notes", {"query": "귀멸"}, "")
+    assert r["untrusted"] and "작화" in r["data"][0]["snippet"]
+    assert fairy_tools.run("fairy_notes", {"query": "zzzz"}, "") == "No Fairy note matches that."
+    assert "작화" in fairy_tools.run("fairy_read", {"note": r["data"][0]["note"]}, "")["data"]
+
+
+def test_fairy_tools_load_only_with_the_persona(home, monkeypatch):
+    from ultron.server import ultron_brain
+
+    names = lambda: {t["function"]["name"] for t in ultron_brain._all_tools()}  # noqa: E731
+    assert "fairy_notes" not in names()
+    monkeypatch.setenv("ULTRON_PERSONA", "fairy")
+    assert {"fairy_notes", "fairy_read"} <= names()
+
+
+def test_brain_choice_claude_or_local(home):
+    claude = fairy.brain_keys("claude", "claude-opus-5-5", "sk-ant-test")
+    assert claude["ULTRON_PROVIDER"] == "claude" and claude["ULTRON_BRAIN_MODEL"] == "claude-opus-5-5"
+    assert claude["ANTHROPIC_API_KEY"] == "sk-ant-test" and claude["OMNIROUTE_LOCAL_FALLBACK"] == "qwen3.5:2b"
+    local = fairy.brain_keys("local")
+    assert local["ULTRON_PROVIDER"] == "" and "ANTHROPIC_API_KEY" not in local
+    assert local["ULTRON_PERSONA"] == "fairy" and local["ULTRON_STT_LANGUAGE"] == "ko"
+    assert fairy.current_brain(claude).startswith("Claude (claude-opus-5-5")
+    assert fairy.current_brain(local).startswith("울트론 로컬 모델")
+
+
+def test_cli_import_asks_which_brain(home):
+    from ultron.cli import cli
+
+    args = ["fairy", "import", "--vault", str(home / "FairyVault"), "--knowledge", str(home / "FairyKnowledge")]
+    r = CliRunner().invoke(cli, args, input="2\n")
+    assert r.exit_code == 0, r.output
+    assert "어느 두뇌로 생각할까요?" in r.output and "울트론 로컬 모델" in r.output
+    keys = first_run.read_keys()
+    assert keys["ULTRON_PERSONA"] == "fairy" and keys["ULTRON_PROVIDER"] == "" and keys["ULTRON_CALL_ME"] == "마스터"
+    r = CliRunner().invoke(cli, ["fairy", "brain", "--claude", "--model", "claude-haiku-5-5"])
+    assert r.exit_code == 0 and first_run.read_keys()["ULTRON_PROVIDER"] == "claude"
+    r = CliRunner().invoke(cli, ["fairy", "status"])
+    assert "Claude (claude-haiku-5-5)" in r.output
+
+
+def test_korean_wake_word_and_pack():
+    from ultron import languages, ultron_desktop
+
+    assert ultron_desktop._WAKE_ANY.search("페어리야 날씨 알려 줘")
+    assert ultron_desktop._WAKE_ANY.search("hey fairy")
+    assert languages.get("ko")["tts_voice"] == "ko-KR-SunHiNeural"

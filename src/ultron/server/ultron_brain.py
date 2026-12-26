@@ -712,6 +712,12 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import bugbounty
 
         modules.append(bugbounty)
+    from ultron import fairy
+
+    if fairy.active() == fairy.NAME:  # Fairy's notes and analyses, read-only
+        from ultron.server import fairy_tools
+
+        modules.append(fairy_tools)
     return tuple(modules)
 
 
@@ -2508,8 +2514,10 @@ def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
         return {"text": _UNVERIFIED.strip(), "draft_pending": True}
+    from ultron import fairy
+
     try:
-        text, pending = reply(req.conversation_id, req.messages)
+        text, pending = reply(req.conversation_id, fairy.apply_persona(req.messages))
     except _NoBrain as exc:
         logger.warning("Ultron reply failed: %s", exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -2536,7 +2544,9 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             yield _UNVERIFIED
             return
         try:
-            messages = req.messages
+            from ultron import fairy
+
+            messages = fairy.apply_persona(req.messages)
             from ultron.server import vision_mode
 
             last = next(

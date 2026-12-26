@@ -1,3 +1,5 @@
+> **Fairy-Ultron**: 이 브랜치는 OpenUltron을 바탕으로 Fairy를 합병한 버전입니다. 설치와 사용법은 [docs/fairy.md](docs/fairy.md).
+
 <div align="center">
 
 <img src="assets/ultron-banner.png" alt="Open Ultron: the glowing red neural orb next to the word ULTRON" width="820">

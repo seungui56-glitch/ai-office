@@ -8,8 +8,8 @@ from ultron import languages, ultron_voice
 from ultron.server import assistant_tools, ultron_brain
 
 
-def test_english_loads_first_and_hindi_after_it():
-    assert list(languages.packs()) == ["en", "hi"]
+def test_english_loads_first_then_hindi_and_korean():
+    assert list(languages.packs()) == ["en", "hi", "ko"]
     assert all(p["checked_by"] for p in languages.packs().values())
 
 
@@ -17,28 +17,31 @@ def test_the_confirmation_pattern_is_exactly_what_it_was_before_the_packs():
     old = (
         r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|"
         r"confirm(ed)?|do it|"
-        r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*"
+        r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?|"
+        r"네|예|응|그래|좋아|진행해|보내|해줘)\b[\s.!,]*"
         r"((please|sir|ultron)[\s.!,]*){0,2}$"
     )
     assert ultron_brain._YES.pattern == old
     assert (
         ultron_brain._NO.pattern
-        == r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b"
+        == r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do|아니|아뇨|하지 ?마|취소|그만)\b"
     )
     assert (
         ultron_brain._YES_AND.pattern
-        == r"^\s*(yes|yeah|yep|ok(ay)?|sure|go ahead|haan?)\b[\s,.!]*(.*)$"
+        == r"^\s*(yes|yeah|yep|ok(ay)?|sure|go ahead|haan?|네|응|그래)\b[\s,.!]*(.*)$"
     )
 
 
 @pytest.mark.parametrize(
-    "said", ["yes", "Yes, please, Ultron", "haan bhej do", "ji", "go ahead sir"]
+    "said", ["yes", "Yes, please, Ultron", "haan bhej do", "ji", "go ahead sir", "네", "보내", "진행해", "해줘"]
 )
 def test_yes_phrases_still_approve(said):
     assert ultron_brain._YES.match(said)
 
 
-@pytest.mark.parametrize("said", ["ok what will that do", "open notepad", "nahi"])
+@pytest.mark.parametrize(
+    "said", ["ok what will that do", "open notepad", "nahi", "아니", "네이버 열어", "메일 보내지 마"]
+)
 def test_other_phrases_do_not_approve(said):
     assert not ultron_brain._YES.match(said)
 
