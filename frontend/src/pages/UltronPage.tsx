@@ -590,6 +590,7 @@ export function UltronPage() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const brainRef = useRef<HTMLCanvasElement>(null); // Fairy's knowledge brain, over the orb while working
   const logRef = useRef<HTMLDivElement>(null);
   const phaseRef = useRef<Phase>('idle');
   const levelRef = useRef(0);
@@ -1656,12 +1657,15 @@ export function UltronPage() {
   useEffect(() => {
     const canvas = canvasRef.current!;
     // The v3 neural orb needs WebGL2; without it (or if chosen in Settings) the classic web is drawn.
-    const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas) : null;
+    // 'brain' = Ultron's orb at rest; Fairy's knowledge brain grows out of it while working.
+    const orb = settingsRef.current.orb !== 'classic' ? NeuralOrb.create(canvas) : null;
     let brainCleanup = () => undefined as void;
     const g = orb ? null : canvas.getContext('2d');
     const buf = new Float32Array(1024);
     const brain = settingsRef.current.orb === 'brain' ? new FairyBrain() : null;
-    const mesh = orb || brain ? null : makeMesh();
+    const bg = brain ? brainRef.current?.getContext('2d') ?? null : null;
+    let grow = 0; // 0 = hidden inside the core, 1 = fully out
+    const mesh = orb ? null : makeMesh();
     // Fairy's knowledge brain: its notes from the main PC, lit by what the main PC is doing.
     let brainStop = false;
     let brainLast = 0;
@@ -1752,6 +1756,17 @@ export function UltronPage() {
         canvas.width = canvas.height = Math.round(size * dpr);
       }
 
+      if (brain && bg && brainRef.current) {
+        const working = p === 'thinking' || p === 'speaking' || !!brain.doing;
+        grow += ((working ? 1 : 0) - grow) * (working ? 0.05 : 0.035);
+        const bc = brainRef.current;
+        const bs = bc.clientWidth;
+        if (bc.width !== Math.round(bs * dpr)) bc.width = bc.height = Math.round(bs * dpr);
+        bg.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (grow < 0.01) bg.clearRect(0, 0, bs, bs);
+        else brain.draw(bg, bs, p, lvl, ACCENTS[settingsRef.current.accent].c, matchMedia('(prefers-reduced-motion: reduce)').matches, grow);
+        canvas.style.opacity = String(1 - 0.7 * grow); // the orb fades back as the brain comes out
+      }
       if (orb && lookRef.current !== 'humanoid') {
         const o = orbRef.current;
         const tour = orbDemo ? demoFrame(t / 1000) : null;
@@ -1773,11 +1788,6 @@ export function UltronPage() {
           sinceDone: tour ? tour.sinceDone : (t - o.doneAt) / 1000,
           accent: ACCENTS[settingsRef.current.accent].c,
         });
-        return;
-      }
-      if (brain && g) {
-        g.setTransform(dpr, 0, 0, dpr, 0, 0);
-        brain.draw(g, size, p, lvl, ACCENTS[settingsRef.current.accent].c, matchMedia('(prefers-reduced-motion: reduce)').matches);
         return;
       }
       if (!g || !mesh) return;
@@ -1890,7 +1900,12 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
-          orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
+          orb={
+            <>
+              <canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />
+              {settings.orb === 'brain' && <canvas key={`b${orbRun}`} ref={brainRef} className="jv-canvas jv-brain" aria-hidden />}
+            </>
+          }
           activity={
             stats?.actions?.length ? (
               <ol className="jv-feed">
@@ -2043,6 +2058,7 @@ export function UltronPage() {
             </svg>
             {/* remounted when the orb style changes: a canvas keeps its first context type */}
             <canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />
+            {settings.orb === 'brain' && <canvas key={`b${orbRun}`} ref={brainRef} className="jv-canvas jv-brain" aria-hidden />}
           </button>
           <div className="jv-status" role="status">
             <span className="jv-dot" />
@@ -2469,7 +2485,7 @@ export function UltronPage() {
               <span>Core</span>
               <Tip text="The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.">
                 <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
-                  <option value="brain">Fairy 지식 뇌 (Obsidian 노트·배운 것·직원·업무)</option>
+                  <option value="brain">Neural orb + Fairy 지식 뇌 (일할 때 코어에서 지식 회로가 커짐)</option>
                   <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
                   <option value="classic">Classic web (lighter, no WebGL)</option>
                 </select>
@@ -2903,6 +2919,7 @@ const CSS = `
 .jv-rings{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--acc);overflow:visible;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--acc) 55%,transparent))}
 .jv-rings g{transform-origin:200px 200px;will-change:transform}
 .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
+.jv-brain{pointer-events:none}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
 .jv-mode-pills{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .jv-vis-pill{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:999px;border:1px solid var(--acc);

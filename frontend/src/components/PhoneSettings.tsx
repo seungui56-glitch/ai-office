@@ -41,7 +41,7 @@ const LANGS: Record<Settings['lang'], string> = {
 };
 type LookId = Settings['orb'] | 'humanoid';
 const LOOKS: [LookId, string, string][] = [
-  ['brain', 'Fairy 지식 뇌', '메인 PC의 Obsidian 노트와 배운 것이 뉴런처럼, 작업할 때 불이 켜짐'],
+  ['brain', 'Orb + 지식 뇌', '평소엔 울트론 오브, 일할 때 코어에서 Fairy 지식 회로가 커져 나옴'],
   ['neural', 'Neural orb', 'The red orb that reacts to everything. Ultron’s own'],
   ['classic', 'Web orb', 'A glowing web. Lighter, for older phones'],
   ['humanoid', 'Humanoid', 'The hologram, full screen'],

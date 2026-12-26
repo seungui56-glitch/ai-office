@@ -190,11 +190,13 @@ export class FairyBrain {
   }
 
   /** One frame. phase: the HUD's (idle, listening, thinking, speaking); level: voice loudness 0..1. */
-  draw(g: CanvasRenderingContext2D, size: number, phase: string, level: number, accent: string, still = false): void {
+  /** grow: 0..1, how far the brain has come out of the core (it grows from the centre and fades in). */
+  draw(g: CanvasRenderingContext2D, size: number, phase: string, level: number, accent: string, still = false, grow = 1): void {
     this.tick++;
     if (!still) this.yaw += 0.0022 + (phase === 'thinking' ? 0.004 : 0);
     this.simulate();
-    const W = size, R = size * 0.34 * (1 + level * 0.06);
+    const ease = grow * grow * (3 - 2 * grow);
+    const W = size, R = size * 0.34 * (1 + level * 0.06) * (0.12 + 0.88 * ease);
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const proj = (p: Vec): [number, number, number, number] => {
       const x = p[0] * cy + p[2] * sy;
@@ -225,6 +227,7 @@ export class FairyBrain {
     this.pulses = this.pulses.filter((p) => p.t < 1);
 
     g.clearRect(0, 0, W, W);
+    g.globalAlpha = Math.min(1, ease * 1.3);
     g.lineCap = 'round';
     const A = this.amb.map(proj);
     g.lineWidth = 1;
@@ -285,7 +288,7 @@ export class FairyBrain {
     }
     g.font = `${Math.max(10, Math.round(size / 38))}px "Malgun Gothic", system-ui, sans-serif`;
     g.textBaseline = 'middle';
-    named
+    if (ease > 0.6) named
       .sort((a, b) => b[0] - a[0])
       .slice(0, 9)
       .forEach(([h, x, y, r, m, near]) => {
@@ -294,5 +297,6 @@ export class FairyBrain {
         const k = this.ids.indexOf(m.id);
         if (this.hold[k]) (g.fillStyle = tint(accent, 0.6, 1)), g.fillText('▸ ' + this.hold[k].slice(0, 16), x + r + 4, y + 13);
       });
+    g.globalAlpha = 1;
   }
 }
