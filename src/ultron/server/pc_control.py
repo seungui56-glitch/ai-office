@@ -45,6 +45,16 @@ def _running(app: str) -> int | None:
     return app_window(app)
 
 
+def _own_program(key: str) -> tuple[str, dict[str, str]] | None:
+    """A program of the user's own (Fairy's registered programs, the Desktop), or None."""
+    try:
+        from ultron import fairy
+
+        return fairy.find_program(key)
+    except Exception:  # noqa: BLE001 -- never let a bad apps.json break open_app
+        return None
+
+
 def _switch_to_tab(site: str) -> bool:
     try:
         from ultron.server.desktop_control import switch_to_tab
@@ -69,10 +79,21 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "open_app",
-            "description": "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, File Explorer, Settings).",
+            "description": (
+                "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, "
+                "File Explorer, Settings), including the user's own programs registered in Fairy or on the Desktop "
+                "(e.g. animebrain). To work inside it afterwards, use desktop_elements / desktop_click / desktop_type "
+                "with the same app name."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"name": {"type": "string"}},
+                "properties": {
+                    "name": {"type": "string"},
+                    "args": {
+                        "type": "string",
+                        "description": "Optional command-line arguments, only for the user's own programs that take them",
+                    },
+                },
                 "required": ["name"],
             },
         },
@@ -425,6 +446,15 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if _LINUX and key in _FILE_MANAGER:
             open_path(str(Path.home()))  # whichever file manager is the default
             return f"Opened {target}."
+        # The user's own programs (registered in Fairy, or on the Desktop) come before the
+        # Start Menu: "animebrain" is theirs, not a store app with a similar name.
+        if key not in _ALIASES and (own := _own_program(key)):
+            prog, info = own
+            from ultron import fairy
+
+            extra = str(args.get("args") or "").strip()
+            fairy.launch_program(info, __import__("shlex").split(extra, posix=not sys.platform.startswith("win")) if extra else None)
+            return f"Opened {prog}. Use desktop_elements with app '{prog}' to work in it."
         if key in _ALIASES and not _MAC and not _LINUX:  # Windows targets
             open_path(_ALIASES[key])  # a fixed allow-list target
             return f"Opened {target}."

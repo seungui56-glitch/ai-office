@@ -229,3 +229,50 @@ def test_knowledge_graph_from_vault(home):
     assert ids["n:애니 분석"]["label"] == "애니 분석"
     pairs = {tuple(sorted(e[:2])) for e in g["edges"]}
     assert tuple(sorted(("n:애니 분석", "n:작화 노트"))) in pairs
+
+
+def test_own_programs_registered_and_on_the_desktop(tmp_path, monkeypatch):
+    from ultron import fairy
+
+    vault = tmp_path / "FairyVault"
+    (vault / ".fairy").mkdir(parents=True)
+    app = tmp_path / "AnimeBrain"
+    app.mkdir()
+    (app / "start.bat").write_text("@echo off")
+    (vault / ".fairy" / "apps.json").write_text(
+        json.dumps({"Anime Brain": {"cmd": str(app / "start.bat"), "folder": str(app), "window": "AnimeBrain Studio", "desc": "영상 분석"}}),
+        encoding="utf-8",
+    )
+    desk = tmp_path / "Desktop"
+    desk.mkdir()
+    (desk / "Password Manager.lnk").write_text("x")
+    (desk / "Blender 4.2.lnk").write_text("x")
+    tool = desk / "MyTool"
+    tool.mkdir()
+    (tool / "run.py").write_text("print(1)")
+    p = fairy.FairyPaths(vault=vault, knowledge=tmp_path / "k", office=tmp_path / "o")
+
+    assert fairy.find_program("animebrain", p, [desk])[0] == "Anime Brain"
+    assert fairy.find_program("애니메이션 영상 분석", p, [desk]) is None
+    assert fairy.find_program("영상 분석", p, [desk])[0] == "Anime Brain"
+    assert fairy.find_program("blender", p, [desk])[0] == "Blender 4.2"
+    assert fairy.find_program("word", p, [desk]) is None  # never "Password Manager"
+    name, info = fairy.find_program("MyTool", p, [desk])
+    assert name == "MyTool" and info["cmd"].endswith("run.py")
+
+    monkeypatch.setattr(fairy, "locate", lambda *a, **k: p)
+    monkeypatch.setattr(fairy, "desktop_dirs", lambda: [desk])
+    assert fairy.window_names("animebrain")[:2] == ["animebrain studio", "anime brain"]
+
+
+def test_open_app_launches_the_users_own_program(tmp_path, monkeypatch):
+    from ultron import fairy
+    from ultron.server import pc_control
+
+    ran = []
+    monkeypatch.setattr(pc_control, "_running", lambda key: None)
+    monkeypatch.setattr(fairy, "find_program", lambda key, *a: ("Anime Brain", {"cmd": "x"}) if key == "animebrain" else None)
+    monkeypatch.setattr(fairy, "launch_program", lambda info, args=None: ran.append((info, args)))
+    out = pc_control.run("open_app", {"name": "AnimeBrain", "args": "--url https://youtu.be/x"}, "animebrain 켜 줘")
+    assert out.startswith("Opened Anime Brain")
+    assert ran == [({"cmd": "x"}, ["--url", "https://youtu.be/x"])]

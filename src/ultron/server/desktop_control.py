@@ -472,8 +472,23 @@ def _window(app: str) -> Any:
         return auto.ControlFromHandle(_front())
     if want in {"edge", "microsoft edge"}:
         want = _edge_or_stand_in()
-    hwnd = _find_hwnd(want, _APPS.get(want, want))
+    hwnd = _find_hwnd(want, _APPS.get(want, want)) or _own_window(want)
     return auto.ControlFromHandle(hwnd) if hwnd else None
+
+
+def _own_window(want: str, min_rank: int = 1) -> int | None:
+    """The window of one of the user's own programs (Fairy's registered programs, the
+    Desktop): by the window title set in Fairy, its name, or what it runs."""
+    try:
+        from ultron import fairy
+
+        names = fairy.window_names(want)
+    except Exception:  # noqa: BLE001
+        return None
+    for n in names:
+        if n != want and (hwnd := _find_hwnd(n, n, min_rank=min_rank)):
+            return hwnd
+    return None
 
 
 def _ours(hwnd: int) -> bool:
@@ -515,7 +530,9 @@ def app_window(app: str) -> int | None:
     """The app's own window if it is already open (never a browser tab that only
     mentions it), so "open Calculator" can reuse it instead of starting another."""
     want = app.lower().strip().removesuffix(".exe")
-    return _find_hwnd(want, _APPS.get(want, want), min_rank=2) if want else None
+    if not want:
+        return None
+    return _find_hwnd(want, _APPS.get(want, want), min_rank=2) or _own_window(want, min_rank=1)
 
 
 _BROWSERS = {"msedge", "chrome", "firefox", "brave", "opera", "vivaldi"}

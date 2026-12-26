@@ -375,6 +375,154 @@ def make_shortcuts(p: FairyPaths, folder: Path | None = None, run=subprocess.run
     return made
 
 
+# -- the user's own programs (registered in Fairy, or on the Desktop) --------------------
+
+_PROG_EXT = (".lnk", ".exe", ".bat", ".cmd", ".url", ".py", ".pyw")
+_RUNNERS = ("start.bat", "run.bat", "launch.bat", "start.cmd", "run.py", "main.py", "app.py")
+
+
+def _pnorm(s: str) -> str:
+    """"Anime Brain", "anime_brain", "AnimeBrain.exe" -> "animebrain"."""
+    s = re.sub(r"\.(lnk|exe|bat|cmd|url|pyw?)$", "", s.strip().lower())
+    return re.sub(r"[\s_\-.·]+", "", re.sub(r"^(the|my)\s+|\s+(app|program|프로그램|앱)$", "", s))
+
+
+def guess_launch(path: str) -> str:
+    """A folder -> what to run in it (a start script, an exe, a Python entry point), like Fairy did."""
+    if not os.path.isdir(path):
+        return path
+    try:
+        names = {n.lower(): n for n in os.listdir(path)}
+    except OSError:
+        return path
+    for r in _RUNNERS[:4]:
+        if r in names:
+            return os.path.join(path, names[r])
+    for low, n in sorted(names.items()):
+        if low.endswith(".exe") and not re.search(r"unins|setup|install|update|crash", low):
+            return os.path.join(path, n)
+    for r in _RUNNERS[4:]:
+        if r in names:
+            return os.path.join(path, names[r])
+    return path
+
+
+def desktop_dirs() -> list[Path]:
+    home = Path.home()
+    out = [home / "Desktop", home / "OneDrive" / "Desktop", home / "OneDrive" / "바탕 화면", home / "바탕 화면"]
+    if os.environ.get("PUBLIC"):
+        out.append(Path(os.environ["PUBLIC"]) / "Desktop")
+    return [d for d in out if d.is_dir()]
+
+
+def programs(p: FairyPaths | None = None, desktop: list[Path] | None = None) -> dict[str, dict[str, str]]:
+    """name -> {cmd, folder, window, desc}: the programs registered in Fairy first, then the
+    Desktop's programs, shortcuts and folders (a folder runs what guess_launch finds in it)."""
+    p = p or locate()
+    out: dict[str, dict[str, str]] = {}
+    for name, a in (p.json("apps.json", {}) or {}).items():
+        if isinstance(a, dict) and str(a.get("cmd", "")).strip():
+            out[str(name)] = {
+                "cmd": str(a["cmd"]).strip(),
+                "folder": str(a.get("folder") or ""),
+                "window": str(a.get("window") or ""),
+                "desc": str(a.get("desc") or ""),
+            }
+    seen = {_pnorm(n) for n in out}
+    for d in desktop if desktop is not None else desktop_dirs():
+        try:
+            items = sorted(d.iterdir())
+        except OSError:
+            continue
+        for f in items:
+            if f.name.startswith(".") or f.name.lower() == "desktop.ini":
+                continue
+            if not (f.is_dir() or f.suffix.lower() in _PROG_EXT):
+                continue
+            name = f.name if f.is_dir() else f.stem
+            if _pnorm(name) in seen:
+                continue
+            seen.add(_pnorm(name))
+            cmd = guess_launch(str(f)) if f.is_dir() else str(f)
+            out[name] = {"cmd": cmd, "folder": str(f if f.is_dir() else f.parent), "window": "", "desc": ""}
+    return out
+
+
+def find_program(name: str, p: FairyPaths | None = None, desktop: list[Path] | None = None) -> tuple[str, dict[str, str]] | None:
+    """The user's own program called *name*: exact (spaces and case ignored), then one whose
+    name contains it or is contained in it (at least 3 letters), then its description."""
+    q = _pnorm(name)
+    if len(q) < 2:
+        return None
+    progs = programs(p, desktop)
+    for n, info in progs.items():
+        if _pnorm(n) == q:
+            return n, info
+    if len(q) >= 3:
+        # Loose matches only among the programs registered in Fairy, and a Desktop item
+        # only when its name starts with it: "word" must not open "Password Manager".
+        reg = set((p or locate()).json("apps.json", {}) or {})
+        part = [
+            (n, i)
+            for n, i in progs.items()
+            if (n in reg and (q in _pnorm(n) or (len(_pnorm(n)) >= 3 and _pnorm(n) in q)))
+            or (n not in reg and len(q) >= 4 and _pnorm(n).startswith(q))
+        ]
+        if part:
+            return min(part, key=lambda x: len(x[0]))
+        for n, info in progs.items():
+            if n in reg and q in _pnorm(info.get("desc", "")):
+                return n, info
+    return None
+
+
+def window_names(name: str, p: FairyPaths | None = None) -> list[str]:
+    """Titles to look for when finding the program's window: the window title set in Fairy,
+    its name, and the names of what it runs (a Python app's window is rarely its exe)."""
+    hit = find_program(name, p)
+    if not hit:
+        return []
+    n, info = hit
+    cand = [info.get("window", ""), n, Path(info["cmd"]).stem, Path(info.get("folder") or "").name]
+    out: list[str] = []
+    for c in cand:
+        c = c.strip().lower()
+        if len(c) >= 3 and c not in out and c not in {"start", "run", "main", "app", "launch", "desktop"}:
+            out.append(c)
+    return out
+
+
+def launch_program(info: dict[str, str], args: list[str] | None = None) -> None:
+    """Run it the way Fairy did: in its own folder, no shell, arguments as a list."""
+    target = info["cmd"]
+    work = info.get("folder") or (target if os.path.isdir(target) else os.path.dirname(target)) or None
+    if work and not os.path.isdir(work):
+        work = None
+    if sys.platform == "win32":
+        if os.path.exists(target):
+            argline = subprocess.list2cmdline([str(a) for a in args or []])
+            os.startfile(target, "open", argline, work)  # type: ignore[attr-defined]  # noqa: S606 -- the user's own registered program
+            return
+        argv = [a.strip('"') for a in __import__("shlex").split(target, posix=False)]
+    elif os.path.exists(target):
+        if sys.platform == "darwin" and (target.endswith(".app") or not os.access(target, os.X_OK)):
+            argv = ["open", target] + (["--args"] if args else [])
+        elif not os.access(target, os.X_OK):
+            argv = ["xdg-open", target]
+        else:
+            argv = [target]
+    else:
+        argv = __import__("shlex").split(target)
+    subprocess.Popen(  # noqa: S603 -- the user's own registered program, no shell
+        argv + [str(a) for a in args or []],
+        cwd=work,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=sys.platform != "win32",
+    )
+
+
 def records_dir() -> Path:
     return get_config_dir() / "fairy"
 

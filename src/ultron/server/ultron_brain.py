@@ -1853,6 +1853,7 @@ def _instant(conv: str, said: str) -> str | None:
             if (
                 key not in pc_control._ALIASES
                 and key not in pc_control._start_menu_shortcuts()
+                and not pc_control._own_program(key)
             ):
                 return None
         result = _run_tool(conv, name, args, said)
