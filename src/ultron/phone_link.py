@@ -176,7 +176,9 @@ def guard_middleware(app):  # noqa: ANN001, ANN201
         if scope["type"] in ("http", "websocket"):
             raw = scope["headers"]
             headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in raw}
-            if not is_local(headers) and not verify(headers.get(HEADER)):
+            # The sub PC's page itself (no data in it) may load before it has the key.
+            page = scope["type"] == "http" and scope.get("path") == "/fairy/remote" and scope.get("method") == "GET"
+            if not page and not is_local(headers) and not verify(headers.get(HEADER)):
                 if scope["type"] == "websocket":
                     await receive()  # the connect message
                     await send({"type": "websocket.close", "code": 1008})

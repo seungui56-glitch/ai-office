@@ -1,8 +1,9 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, PersonStanding, Play, Settings2, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Monitor, Orbit, PersonStanding, Play, Settings2, Square, Trash2, X } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
+import { FairyLive } from './FairyLive';
 import { allowPilot } from '../lib/pilot';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
 
@@ -13,7 +14,7 @@ import { lessons, unlearn, type Lesson } from '../lib/teach';
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'activity' | 'pc' | 'live';
 
 const IDEAS = ['Plan my day', 'What’s in the news today?', 'Explain something new to me'];
 
@@ -128,6 +129,9 @@ export function PhoneHud(p: {
         <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? 'Show the humanoid' : 'Show the orb'}>
           {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
         </button>
+        <button className="ph-ico" onClick={() => p.onSheet('live')} aria-label="메인 PC 현황">
+          <Monitor size={22} aria-hidden />
+        </button>
         <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
           <MessageSquareText size={22} />
         </button>
@@ -184,9 +188,9 @@ export function PhoneHud(p: {
           <section className="ph-sheet" role="dialog" aria-label="Chat and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'activity', 'pc'] as const).map((t) => (
+                {(['live', 'chat', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', activity: 'Activity', pc: 'My PC' }[t]}
+                    {{ live: '메인 PC', chat: 'Chat', activity: 'Activity', pc: 'My PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -201,6 +205,7 @@ export function PhoneHud(p: {
                 ))}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}
+              {p.sheet === 'live' && <FairyLive linked={p.linked} />}
             </div>
           </section>
         </div>

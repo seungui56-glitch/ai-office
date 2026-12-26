@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ultron import languages
@@ -1189,11 +1189,15 @@ def _chat_stream(  # -> Generator[str, None, dict]
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
+    from ultron import fairy_live
+
+    fairy_live.publish("tool", redact(json.dumps(args, ensure_ascii=False, default=str)), name=name)
     if name in _tools_off():
         result = _switched_off(name)
     else:
         result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
+    fairy_live.publish("tool_done", result, name=name)
     try:
         log_action(conv, name, args, result)
     except Exception:
@@ -2446,6 +2450,16 @@ class _ReplyRequest(BaseModel):
 EVENT_MARK = "\x1e"
 
 
+def _last_user(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if m.get("role") == "user":
+            c = m.get("content")
+            if isinstance(c, list):  # text + image parts
+                c = " ".join(str(p.get("text", "")) for p in c if isinstance(p, dict))
+            return str(c or "")
+    return ""
+
+
 def event_frame(event: dict[str, Any]) -> str:
     return EVENT_MARK + json.dumps(event, separators=(",", ":")) + "\n"
 
@@ -2483,16 +2497,21 @@ def _check(request: Request, json_body: bool = False) -> None:
     GETs carry no Origin, so this is what keeps it from reading the action
     log, reminders or app usage.
     """
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in _ALLOWED_ORIGINS:
-        raise HTTPException(status_code=403, detail="Origin not allowed")
-    from ultron import owner_lock, phone_link
+    from ultron import fairy_live, owner_lock, phone_link
 
-    # Off this PC: only the paired phone (Tailscale), carrying its key.
-    if not phone_link.is_local(request.headers) and not phone_link.verify(
-        request.headers.get(phone_link.HEADER)
-    ):
+    origin = request.headers.get("origin")
+    keyed = phone_link.verify(request.headers.get(phone_link.HEADER))
+    # The Fairy remote page (sub PC) is served by this PC itself, over Tailscale:
+    # its own origin is allowed, but only together with the pairing key.
+    same = keyed and origin is not None and phone_link.host_of(origin.split("//", 1)[-1]) == phone_link.host_of(request.headers.get("host"))
+    if origin is not None and origin not in _ALLOWED_ORIGINS and not same:
+        raise HTTPException(status_code=403, detail="Origin not allowed")
+
+    # Off this PC: only the paired phone or sub PC (Tailscale), carrying its key.
+    local = phone_link.is_local(request.headers)
+    if not local and not keyed:
         raise HTTPException(status_code=403, detail="Host not allowed")
+    fairy_live.device.set(fairy_live.device_of(request.headers, local))
 
     owner_lock.owner_ok.set(owner_lock.verify(request.headers.get("x-ultron-owner")))
     if json_body and not request.headers.get("content-type", "").lower().startswith(
@@ -2514,16 +2533,19 @@ def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
         return {"text": _UNVERIFIED.strip(), "draft_pending": True}
-    from ultron import fairy
+    from ultron import fairy, fairy_live
 
+    fairy_live.publish("said", _last_user(req.messages))
     try:
         text, pending = reply(req.conversation_id, fairy.apply_persona(req.messages))
     except _NoBrain as exc:
         logger.warning("Ultron reply failed: %s", exc)
+        fairy_live.publish("error", str(exc))
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ultron.server import assistant_tools
 
     assistant_tools.remember_said(text)
+    fairy_live.publish("reply", text)
     return {"text": text, "draft_pending": pending}
 
 
@@ -2535,11 +2557,17 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
     in so the HUD orb can show thinking effort and tool use.
     """
     _check(request, json_body=True)
+    from ultron import fairy_live
+
+    who = fairy_live.device.get()
+    fairy_live.publish("said", _last_user(req.messages), device=who)
 
     def body():
         from ultron.server import assistant_tools
 
+        fairy_live.device.set(who)
         said = ""  # each sentence is remembered as soon as it's complete
+        whole = ""
         if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
             yield _UNVERIFIED
             return
@@ -2571,6 +2599,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             for item in reply_events(req.conversation_id, messages):
                 if isinstance(item, str):
                     said += item
+                    whole += item
                     if re.search(r"[.!?।]\s*$", said):
                         assistant_tools.remember_said(said)
                         said = ""
@@ -2582,9 +2611,12 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             detail = _explain_brain_error(exc)
             if req.events:
                 yield event_frame({"type": "error", "detail": detail})
+            fairy_live.publish("error", detail["message"], device=who)
             yield f" {detail['message']}"
         finally:
             assistant_tools.remember_said(said)
+            if whole.strip():
+                fairy_live.publish("reply", whole, device=who)
 
     return StreamingResponse(
         body(),
@@ -3541,3 +3573,65 @@ if __name__ == "__main__":  # quick self-check of the confirmation rules
     ):
         assert _instant("t", cloud) is None, cloud
     print("confirmation rules ok, instant commands ok")
+
+
+# --- Fairy live: the sub PC and the phone watch the main PC -------------------
+
+
+@ultron_router.get("/fairy/remote", response_class=HTMLResponse)
+def fairy_remote_page() -> HTMLResponse:
+    """The sub PC's page (open it in a browser). It holds no data: everything it shows
+    comes through the routes below, which need the pairing key."""
+    from importlib.resources import files
+
+    html = files("ultron").joinpath("fairy_remote.html").read_text(encoding="utf-8")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@ultron_router.get("/v1/fairy/live")
+def fairy_live_state(request: Request, after: int = 0) -> dict[str, Any]:
+    _check(request)
+    from ultron import fairy_live
+
+    return {**fairy_live.state(after), "screen": fairy_live.screen_allowed()}
+
+
+@ultron_router.get("/v1/fairy/live/stream")
+def fairy_live_stream(request: Request, after: int = 0) -> StreamingResponse:
+    _check(request)
+    from ultron import fairy_live
+
+    return StreamingResponse(
+        fairy_live.stream(after),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@ultron_router.get("/v1/fairy/live/screen.jpg")
+def fairy_live_screen(request: Request) -> Response:
+    _check(request)
+    from ultron import fairy_live
+
+    if not fairy_live.screen_allowed():
+        raise HTTPException(status_code=403, detail="Screen sharing is off (FAIRY_SHARE_SCREEN=0)")
+    try:
+        jpg = fairy_live.screen_jpeg()
+    except Exception as exc:  # locked screen, no display
+        raise HTTPException(status_code=503, detail="Screen not available") from exc
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@ultron_router.get("/v1/fairy/remote-link")
+def fairy_remote_link(request: Request) -> dict[str, Any]:
+    """The address to open on the sub PC (key in the #fragment: never sent to a server).
+    Only from this PC."""
+    _check(request)
+    _local_only(request)
+    from ultron import phone_link
+
+    key, address = phone_link.pair(), _tailnet_address()
+    port = request.scope["server"][1]
+    link = phone_link.serve(port) if address else {"state": "manual"}
+    url = f"{address}/fairy/remote#key={key}" if address else ""
+    return {"url": url, "address": address, "link": link}

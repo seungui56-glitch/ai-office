@@ -62,10 +62,34 @@ Claude가 응답하지 않으면 로컬 모델이 대신 답합니다. 바꾼 �
 - 집 밖에서는 휴대폰 혼자 답합니다(무료 키, Claude 키, 또는 휴대폰 안 Gemma).
 - PC와 연결: PC와 휴대폰에 Tailscale을 켜고, PC의 Fairy 화면에서 설정 > Phone > Pair my phone,
   휴대폰 앱에서 설정 > Your PC > QR 코드 스캔. 연결되면 PC의 두뇌, Fairy 성격, Fairy 노트를 씁니다.
-- 다른 PC(보조 PC): 그 PC에도 같은 방법으로 설치하고, 지식은 본체에서 `uv run ultron fairy import`로 옮긴
-  폴더(`~/.openjarvis`)를 쓰거나, 본체에 연결된 휴대폰처럼 Tailscale 주소로 본체를 씁니다.
+- 휴대폰 앱 위쪽의 모니터 아이콘(또는 아래 시트의 **메인 PC** 탭): 메인 PC의 작업 현황과 화면을 실시간으로 봅니다.
 
 빌드: `ANDROID_HOME=... NDK_HOME=... bash android/build-fairy.sh` (서명 키는 Fairy 앱과 같은 키, 저장소에는 없음)
+
+## 메인 PC · 서브 PC · 휴대폰
+
+일은 **메인 PC 한 대**가 합니다. 서브 PC와 휴대폰은 명령을 보내고, 메인 PC가 하는 일을 실시간으로 봅니다.
+
+| 기기 | 하는 일 |
+|---|---|
+| 메인 PC | Fairy가 돌고, 모든 명령을 실제로 실행 (프로그램 열기, animebrain, 오피스, 파일...) |
+| 서브 PC | 브라우저 한 장: 명령 보내기(글자·마이크), 메인 PC 작업 현황과 화면 실시간 보기 |
+| 휴대폰 | Fairy 앱: 말·글자로 명령, **메인 PC** 탭에서 작업 현황과 화면 실시간 보기 |
+
+서브 PC 연결 (처음 한 번):
+
+1. 메인 PC와 서브 PC 모두 Tailscale을 켜고 같은 계정으로 로그인합니다.
+2. 메인 PC에서 Fairy를 켠 상태로 PowerShell:
+   ```powershell
+   cd $HOME\FairyUltron
+   uv run ultron fairy remote
+   ```
+3. 나온 주소(`https://<메인PC>.ts.net/fairy/remote#key=...`)를 서브 PC 브라우저(Edge, Chrome)로 엽니다.
+   한 번 열면 그 브라우저가 기억합니다. Edge의 "앱으로 설치"를 누르면 창 하나로 뜹니다.
+
+서브 PC에는 Fairy나 Ollama를 설치할 필요가 없습니다. 주소에 키가 들어 있으니 남에게 보내지 마십시오.
+메인 PC 화면을 보여 주기 싫으면 `~/.openjarvis/cloud-keys.env`에 `FAIRY_SHARE_SCREEN=0`을 넣습니다
+(작업 현황 글은 계속 보입니다).
 
 ## Fairy 지식 다시 옮기기
 

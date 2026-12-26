@@ -108,3 +108,38 @@ def status() -> None:
     click.echo(f"두뇌: {fairy.current_brain(keys)}")
     click.echo(f"성격 파일: {fairy.persona_dir()}{'' if fairy.persona_dir().is_dir() else ' (아직 없음)'}")
     click.echo(f"Fairy 노트 폴더: {', '.join(str(r) for r in fairy.note_roots(p)) or '없음'}")
+
+
+@fairy_group.command("remote")
+@click.option("--port", type=int, default=None, help="Fairy server port on this PC (found by itself).")
+def fairy_remote(port: int | None) -> None:
+    """메인 PC에서 실행: 서브 PC와 휴대폰 브라우저로 열 주소를 보여 줍니다."""
+    import httpx
+
+    from ultron import ultron_desktop
+
+    port = port or ultron_desktop._api_port()
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/v1/fairy/remote-link", timeout=20)
+        r.raise_for_status()
+        d = r.json()
+    except Exception:
+        raise click.ClickException(
+            "Fairy가 켜져 있지 않습니다. 먼저 Start Fairy.cmd 로 켠 뒤 다시 실행하십시오."
+        ) from None
+    if not d.get("url"):
+        raise click.ClickException(
+            "Tailscale이 꺼져 있거나 로그인되지 않았습니다. 메인 PC와 서브 PC 모두 Tailscale을 켜십시오."
+        )
+    link = d.get("link") or {}
+    if link.get("state") == "allow":
+        click.echo(f"Tailscale이 허락을 요청합니다. 이 주소를 열어 허락한 뒤 다시 실행하십시오: {link.get('url')}")
+        return
+    if link.get("state") in ("taken", "manual"):
+        click.echo("Tailscale serve 를 자동으로 켜지 못했습니다. 관리자 PowerShell 에서 한 번 실행하십시오:")
+        click.echo(f"  tailscale serve --bg {port}")
+    click.echo("서브 PC(또는 휴대폰) 브라우저에서 이 주소를 여십시오. 키가 들어 있으니 남에게 보내지 마십시오:")
+    click.echo("")
+    click.echo(f"  {d['url']}")
+    click.echo("")
+    click.echo("한 번 열면 그 브라우저가 기억합니다. 키를 바꾸려면 Fairy 설정 > Phone 에서 짝짓기를 끊었다 다시 하십시오.")
