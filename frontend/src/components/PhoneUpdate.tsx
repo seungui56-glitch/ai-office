@@ -138,26 +138,26 @@ export function UpdateRow({ s }: { s: UpdateState }) {
 const CSS = `
 .up-over{position:fixed!important;z-index:12} /* over Settings too */
 .up{position:relative;align-items:center;text-align:center;padding-top:28px;padding-bottom:0}
-.up-do{position:sticky;bottom:0;z-index:1;flex:none;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 max(env(safe-area-inset-bottom),16px);background:#170808}
+.up-do{position:sticky;bottom:0;z-index:1;flex:none;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 max(env(safe-area-inset-bottom),16px);background:#080e17}
 .up-x{position:absolute!important;top:14px;right:12px}
 .up-ring{position:relative;flex:none;display:grid;place-items:center;width:112px;height:112px;margin-bottom:4px;color:var(--text)}
-.up-ring svg:first-child{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:color-mix(in srgb,var(--acc) 38%,#170808);stroke-width:5;stroke-dasharray:1.6 4.05}
+.up-ring svg:first-child{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:color-mix(in srgb,var(--acc) 38%,#080e17);stroke-width:5;stroke-dasharray:1.6 4.05}
 .up-ring .on{stroke:color-mix(in srgb,var(--acc) 60%,var(--warm));stroke-width:3;stroke-linecap:round}
 .up-ring .on[stroke-dasharray^="0 "]{opacity:0}
 .up-ring b{font:300 30px/1 "Geist Variable",sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .up h2{font-size:26px;font-weight:400;letter-spacing:-.02em;padding:0 16px}
 .up ul{align-self:stretch;margin:4px 24px;padding:0;list-style:none;text-align:left;font-size:16px;line-height:1.45}
 .up li{padding:11px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
-.up .up-error{color:#ffb4a6}
+.up .up-error{color:#a6d1ff}
 .up .ph-start{flex:none;align-self:stretch;font-variant-numeric:tabular-nums}
 .up .ph-start:disabled{background:rgba(255,255,255,.12);color:var(--text)}
 .up-later{flex:none;min-height:48px;min-width:120px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 16px "Geist Variable",sans-serif}
-.up-row{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border:1px solid var(--edge);border-radius:22px;background:#1d0b0b}
+.up-row{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border:1px solid var(--edge);border-radius:22px;background:#0b131d}
 .up-row.on{border-color:color-mix(in srgb,var(--acc) 70%,#fff)}
 .up-row span{flex:1;min-width:0}.up-row b{display:block;font-size:17px;font-weight:500;color:var(--text)}
 .up-row small{display:block;margin-top:3px;font-size:14px;line-height:1.4;color:var(--muted)}
 .jv-phone .jv-drawer .up-row .jv-reset{flex:none;height:48px;padding:0 18px;margin:0}
-.jv-phone .jv-drawer .up-row.on .jv-reset{border-color:transparent;background:var(--text);color:#1a0505}
+.jv-phone .jv-drawer .up-row.on .jv-reset{border-color:transparent;background:var(--text);color:#050e1a}
 @media (max-height:480px){.up-do{flex-direction:row-reverse;padding-inline:8px}.up .ph-start{flex:1;margin:0}}
 @media (max-width:359px){.up-row{flex-wrap:wrap}.up-row .jv-reset{width:100%}}
 @media (prefers-reduced-motion:reduce){.up-over,.up-over .up{animation:none}}

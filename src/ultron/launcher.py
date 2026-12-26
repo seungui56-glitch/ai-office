@@ -52,7 +52,7 @@ _FAILED = ("Ultron isn't running", "keeps crashing", "Ultron desktop crashed")
 # The shortcut Windows users look for, and the console script it starts. The console is
 # deliberate: on a first start it is what shows the setup questions and, if Ultron can't
 # start, the reason — a shortcut that opens nothing and says nothing is worse than none.
-SHORTCUT_NAME = "Ultron"
+SHORTCUT_NAME = "Fairy"
 TARGET_NAME = "Start Ultron.cmd"
 
 # Windows' .lnk format is undocumented and pywin32 is not one of this app's extras, so
@@ -741,7 +741,7 @@ def create_shortcuts() -> int:
         say(f"  [OK] {link}")
     say("")
     say(
-        f'Double-click {SHORTCUT_NAME} to start it, or say "Ultron" once it is running.'
+        f'Double-click {SHORTCUT_NAME} to start it, or say "페어리" once it is running.'
     )
     return 0
 

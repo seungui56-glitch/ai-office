@@ -183,3 +183,37 @@ def test_korean_wake_word_and_pack():
     assert ultron_desktop._WAKE_ANY.search("페어리야 날씨 알려 줘")
     assert ultron_desktop._WAKE_ANY.search("hey fairy")
     assert languages.get("ko")["tts_voice"] == "ko-KR-SunHiNeural"
+
+
+def test_schedule_shortcuts_brief_and_telegram_move_too(home):
+    from datetime import datetime, timedelta
+
+    p = fairy.locate(home / "FairyVault", home / "FairyKnowledge")
+    soon = datetime.now() + timedelta(days=1)
+    past = datetime.now() - timedelta(days=1)
+    st = home / "FairyVault" / ".fairy"
+    (st / "schedule.json").write_text(json.dumps({
+        "events": [{"title": "치과", "start": soon.isoformat(timespec="minutes"), "remind_min": 30},
+                   {"title": "지난 일", "start": past.isoformat(timespec="minutes")}],
+        "tasks": [{"title": "보고서", "due": soon.isoformat(timespec="minutes"), "done": False},
+                  {"title": "끝난 일", "due": soon.isoformat(timespec="minutes"), "done": True},
+                  {"title": "기한 없음", "due": None, "done": False}],
+    }, ensure_ascii=False), encoding="utf-8")
+    (st / "shortcuts.json").write_text(json.dumps([{"phrase": "출근", "commands": [{"action": "work_start"}]}]), encoding="utf-8")
+    (st / "brief.json").write_text(json.dumps({"date": "2026-12-20", "brief": "오늘은 맑습니다."}, ensure_ascii=False), encoding="utf-8")
+    settings = json.loads((st / "settings.json").read_text())
+    (st / "settings.json").write_text(json.dumps({**settings, "telegram_token": "123:abc", "telegram_chat": "42"}))
+    db = home / "u.db"
+    assert fairy.import_schedule(p, db) == 2
+    assert fairy.import_schedule(p, db) == 0  # not twice
+    rows = dict((t, d) for d, t in sqlite3.connect(db).execute("SELECT due, text FROM reminders"))
+    assert set(rows) == {"일정: 치과", "할 일: 보고서"}
+    assert abs(rows["일정: 치과"] - (soon.replace(second=0, microsecond=0).timestamp() - 1800)) < 61
+    files = {f.name: f.read_text(encoding="utf-8") for f in fairy.export_more(p)}
+    assert "보고서" in files["일정과할일.md"] and "끝난 일" not in files["일정과할일.md"]
+    assert '"출근" → work_start' in files["말명령.md"] and "맑습니다" in files["마지막브리핑.md"]
+    keys: dict[str, str] = {}
+    cfg = home / "config.toml"
+    assert fairy.telegram_link(p, keys, cfg) == "봇 토큰과 대화방 옮김"
+    assert keys["TELEGRAM_BOT_TOKEN"] == "123:abc" and 'allowed_chat_ids = "42"' in cfg.read_text()
+    assert "이미 있어" in fairy.telegram_link(p, keys, cfg)

@@ -79,6 +79,7 @@ def import_cmd(vault: str | None, knowledge: str | None, office: str | None, no_
     rep = fairy.run_import(p)
     click.echo(f"성격: {rep.persona}")
     click.echo(f"기억으로 옮긴 사실: {rep.facts}개")
+    click.echo(f"알림으로 옮긴 일정과 할 일: {rep.reminders}개")
     click.echo("등록 프로그램 바로가기: " + (", ".join(rep.shortcuts) if rep.shortcuts else "없음"))
     for f in rep.records:
         click.echo(f"기록: {f}")
@@ -87,6 +88,9 @@ def import_cmd(vault: str | None, knowledge: str | None, office: str | None, no_
         click.echo(f"건너뜀: {s}")
     keys = first_run.read_keys()
     keys.setdefault("ULTRON_CALL_ME", fairy.build_persona(p)["title"])
+    tg = fairy.telegram_link(p, keys)
+    if tg:
+        click.echo(f"텔레그램: {tg}. Fairy 프로그램과 울트론이 같은 봇을 동시에 쓰면 메시지가 엇갈리니, 하나만 켜 두십시오.")
     first_run.write_keys(keys)
     if no_brain_question:
         if not keys.get("ULTRON_PERSONA"):

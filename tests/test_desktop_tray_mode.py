@@ -118,4 +118,4 @@ def test_a_mode_change_retitles_without_a_state_change(app, monkeypatch):
     app._read_mode()
 
     assert app.icon.title.endswith("· cloud")
-    assert "Ultron: thinking" in app.icon.title
+    assert "Fairy: 생각하는 중" in app.icon.title

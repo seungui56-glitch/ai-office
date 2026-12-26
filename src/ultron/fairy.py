@@ -294,6 +294,7 @@ class ImportReport:
     shortcuts: list[str] = field(default_factory=list)
     records: list[Path] = field(default_factory=list)
     notes: int = 0
+    reminders: int = 0
     skipped: list[str] = field(default_factory=list)
 
 
@@ -418,6 +419,105 @@ def export_records(p: FairyPaths) -> list[Path]:
     return written
 
 
+def _when(s: Any) -> float | None:
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(s)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def import_schedule(p: FairyPaths, db_path: Path | None = None, now: float | None = None) -> int:
+    """Fairy's upcoming events and open tasks with a due time -> Ultron reminders."""
+    db = p.json("schedule.json", {})
+    now = time.time() if now is None else now
+    todo: list[tuple[float, str]] = []
+    for ev in db.get("events", []) or []:
+        start = _when(ev.get("start"))
+        if start is None or start < now:
+            continue
+        due = start - 60 * int(ev.get("remind_min") or 0)
+        todo.append((max(due, now + 60), f"일정: {ev.get('title', '')}"))
+    for t in db.get("tasks", []) or []:
+        due = _when(t.get("due"))
+        if t.get("done") or due is None or due < now:
+            continue
+        todo.append((due, f"할 일: {t.get('title', '')}"))
+    if not todo:
+        return 0
+    if db_path is None:
+        from ultron.server.ultron_safety import db as open_db
+
+        con = open_db()
+    else:
+        con = sqlite3.connect(db_path)
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, due REAL, text TEXT, done INTEGER DEFAULT 0)"
+        )
+    n = 0
+    with con:
+        for due, text in todo:
+            if con.execute("SELECT 1 FROM reminders WHERE text=? AND abs(due-?)<1", (text, due)).fetchone():
+                continue
+            con.execute("INSERT INTO reminders (due, text) VALUES (?,?)", (due, text))
+            n += 1
+    con.close()
+    return n
+
+
+def export_more(p: FairyPaths) -> list[Path]:
+    """Open tasks, learned voice shortcuts, the last daily brief -> Markdown under <config>/fairy/."""
+    out = records_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    db = p.json("schedule.json", {})
+    tasks = [t for t in db.get("tasks", []) or [] if not t.get("done")]
+    events = db.get("events", []) or []
+    if tasks or events:
+        lines = ["# Fairy 일정과 할 일", "", "## 할 일"]
+        lines += [f"- {t.get('title', '')}" + (f" (기한 {t['due']})" if t.get("due") else "") for t in tasks]
+        lines += ["", "## 일정"]
+        lines += [f"- {e.get('start', '')} {e.get('title', '')}" for e in sorted(events, key=lambda e: str(e.get("start")))]
+        f = out / "일정과할일.md"
+        f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        written.append(f)
+    sc = p.json("shortcuts.json", [])
+    if sc:
+        lines = ["# Fairy가 배운 말 명령", ""]
+        for x in sc:
+            cmds = ", ".join(str(c.get("action", c)) for c in x.get("commands", []) if isinstance(c, dict))
+            lines.append(f"- \"{x.get('phrase', '')}\" → {cmds}")
+        f = out / "말명령.md"
+        f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        written.append(f)
+    brief = p.json("brief.json", {})
+    if brief.get("brief"):
+        f = out / "마지막브리핑.md"
+        f.write_text(f"# Fairy 브리핑 ({brief.get('date', '')})\n\n{brief['brief']}\n", encoding="utf-8")
+        written.append(f)
+    return written
+
+
+def telegram_link(p: FairyPaths, keys: dict[str, str], config_toml: Path | None = None) -> str:
+    """Fairy's Telegram bot -> Ultron (the token in the keys, the chat id in config.toml).
+    Returns what happened, in a few words; '' when Fairy had no bot."""
+    s = p.json("settings.json", {})
+    token, chat = str(s.get("telegram_token") or "").strip(), str(s.get("telegram_chat") or "").strip()
+    if not token:
+        return ""
+    keys.setdefault("TELEGRAM_BOT_TOKEN", token)
+    if not chat:
+        return "봇 토큰만 옮김 (대화방 번호 없음)"
+    cfg = config_toml or get_config_dir() / "config.toml"
+    text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
+    if "[channel.telegram]" in text:
+        return "봇 토큰 옮김 (config.toml에 텔레그램 설정이 이미 있어 그대로 둠)"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(text.rstrip() + f'\n\n[channel.telegram]\nallowed_chat_ids = "{chat}"\n', encoding="utf-8")
+    return "봇 토큰과 대화방 옮김"
+
+
 def note_roots(p: FairyPaths | None = None) -> list[Path]:
     p = p or locate()
     return [r for r in (p.vault, p.knowledge, p.office, records_dir()) if r.is_dir()]
@@ -439,7 +539,8 @@ def run_import(p: FairyPaths, db_path: Path | None = None, shortcut_dir: Path | 
         rep.shortcuts = make_shortcuts(p, shortcut_dir)
     except (OSError, subprocess.CalledProcessError) as exc:
         rep.skipped.append(f"바로가기: {exc}")
-    rep.records = export_records(p)
+    rep.records = export_records(p) + export_more(p)
+    rep.reminders = import_schedule(p, db_path)
     rep.notes = sum(1 for _ in _notes(note_roots(p)))
     return rep
 

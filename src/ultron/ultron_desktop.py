@@ -762,7 +762,7 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
-            hotwords="Ultron",
+            hotwords="Fairy 페어리 Ultron",
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -985,7 +985,7 @@ def _hud_window() -> int:
         title, cls = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(hwnd, title, 64)
         user32.GetClassNameW(hwnd, cls, 64)
-        if title.value == "Ultron" and cls.value == "Chrome_WidgetWin_1":
+        if title.value in ("Fairy", "Ultron") and cls.value == "Chrome_WidgetWin_1":
             found.append(hwnd)
         return True
 
@@ -1213,10 +1213,10 @@ class Widget:
         font = widget_label_font(self.SIZE)
         ty = self.SIZE + self.LABEL_H // 2
         self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
+            self.SIZE // 2 + 1, ty + 1, text="FAIRY", fill="#020a1a", font=font
         )
         self.canvas.create_text(
-            self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
+            self.SIZE // 2, ty, text="FAIRY", fill="#2f8bff", font=font
         )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
@@ -1257,8 +1257,10 @@ class Widget:
         if IS_WIN:  # Pilot (and its pill) is Windows-only for now
             self._pill_init(tk, sw)
         self.menu = tk.Menu(self.win, tearoff=0)
-        self.menu.add_command(label="Open Ultron", command=open_hud)
-        self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
+        self.menu.add_command(label="Fairy 열기", command=open_hud)
+        self.menu.add_command(label="이 오브 숨기기", command=app.toggle_widget)
+        self.menu.add_separator()
+        self.menu.add_command(label="Fairy 끄기", command=lambda: app.icon and app.quit(app.icon, None))
         for ev, fn in (
             ("<ButtonPress-1>", self._down),
             ("<B1-Motion>", self._drag),
@@ -1371,11 +1373,11 @@ class Widget:
 
 class UltronApp:
     COLORS = {
-        "idle": (255, 40, 30),
-        "follow": (255, 90, 40),
-        "hearing": (255, 70, 50),
-        "thinking": (255, 150, 30),
-        "speaking": (255, 30, 20),
+        "idle": (47, 139, 255),  # Fairy blue
+        "follow": (64, 170, 255),
+        "hearing": (80, 160, 255),
+        "thinking": (40, 200, 255),
+        "speaking": (30, 120, 255),
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),
@@ -1391,15 +1393,15 @@ class UltronApp:
         "none": "no brain (see desktop.log)",
     }
     TIPS = {
-        "idle": 'Ultron: say "Ultron"',
-        "follow": "Ultron: listening for your follow-up",
-        "hearing": "Ultron: hearing you",
-        "thinking": "Ultron: thinking",
-        "speaking": "Ultron: speaking",
-        "paused": "Ultron: microphone off",
-        "error": "Ultron: microphone problem (see desktop.log)",
-        "starting": "Ultron: starting up",
-        "failed": "Ultron: couldn't start (see desktop.log)",
+        "idle": 'Fairy: "페어리"라고 불러 주십시오',
+        "follow": "Fairy: 이어서 말씀하시면 듣습니다",
+        "hearing": "Fairy: 듣는 중",
+        "thinking": "Fairy: 생각하는 중",
+        "speaking": "Fairy: 말하는 중",
+        "paused": "Fairy: 마이크 꺼짐",
+        "error": "Fairy: 마이크 문제 (desktop.log 참고)",
+        "starting": "Fairy: 켜는 중",
+        "failed": "Fairy: 켜지 못했습니다 (desktop.log 참고)",
     }
 
     def __init__(self):
@@ -1440,7 +1442,7 @@ class UltronApp:
         second half is what tells a user with a dead key that the PC is answering."""
         if self.icon is None:
             return
-        tip = self.TIPS.get(self.state or "starting", "Ultron")
+        tip = self.TIPS.get(self.state or "starting", "Fairy")
         word = self.MODES.get(self.mode)
         self.icon.title = f"{tip} · {word}" if word else tip
 
@@ -1484,7 +1486,7 @@ class UltronApp:
                     ):  # don't read out stale reminders
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
-                            self.icon.notify(ev["text"][:250], "Ultron")
+                            self.icon.notify(ev["text"][:250], "Fairy")
             except Exception:
                 pass
             # the float and Pilot's pill follow quickly
@@ -1541,14 +1543,14 @@ class UltronApp:
             for n in list_mics()
         ]
         return pystray.Menu(
-            Item("Open Ultron", lambda *_: open_hud(), default=True),
+            Item("Fairy 열기", lambda *_: open_hud(), default=True),
             Item(
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
             ),
             Item(
-                'Listening ("Ultron")',
+                '듣기 ("페어리")',
                 self._toggle("listening"),
                 checked=lambda _i: self.s["listening"],
             ),
@@ -1569,7 +1571,7 @@ class UltronApp:
                 checked=lambda _i: autostart_on(),
             ),
             Item(
-                "Start Ollama with Ultron",
+                "Fairy와 함께 Ollama 켜기",
                 lambda *_: self._toggle_ollama(),
                 checked=lambda _i: bool(self.s.get("ollama_autostart", False)),
             ),
@@ -1585,7 +1587,7 @@ class UltronApp:
                     "https://github.com/codeWithNitish01/OpenUltron#support-ultron"
                 ),
             ),
-            Item("Quit Ultron", self.quit),
+            Item("Fairy 끄기", self.quit),
         )
 
     def _toggle_ollama(self) -> None:

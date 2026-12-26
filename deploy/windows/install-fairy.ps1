@@ -82,6 +82,6 @@ foreach ($s in $steps) {
 
 Write-Host ""
 Write-Host "설치가 끝났습니다." -ForegroundColor Green
-Write-Host "켜기: $Dir\Start Ultron.cmd 를 더블클릭 (처음에 AI 키를 물으면 건너뛰기)"
-Write-Host "끄기: 시계 옆 트레이 아이콘이나 오브를 우클릭 > Quit"
+Write-Host "켜기: $Dir\Start Fairy.cmd 를 더블클릭 (처음에 AI 키를 물으면 건너뛰기)"
+Write-Host "끄기: 시계 옆 트레이 아이콘이나 오브를 우클릭 > Fairy 끄기"
 Write-Host "두뇌 바꾸기: cd `"$Dir`"; uv run ultron fairy brain"

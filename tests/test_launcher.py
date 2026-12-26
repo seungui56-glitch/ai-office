@@ -783,7 +783,7 @@ def test_both_shortcuts_are_written(profile, written):
     programs, desktop = profile
     made = launcher.install_shortcuts()
 
-    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert made == [programs / "Fairy.lnk", desktop / "Fairy.lnk"]
     assert all(link.exists() for link in made)
     assert [entry["lnk"] for entry in written["links"]] == made
 
@@ -818,11 +818,11 @@ def test_a_profile_called_anything_is_written_as_it_is(
 
     made = launcher.install_shortcuts()
 
-    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert made == [programs / "Fairy.lnk", desktop / "Fairy.lnk"]
     assert com["path"] == str(home / "Ultron" / launcher.TARGET_NAME)
     assert com["workdir"] == str(home / "Ultron")
     assert com["description"] == launcher.SHORTCUT_DESCRIPTION
-    assert com["saved"] == str(desktop / "Ultron.lnk")
+    assert com["saved"] == str(desktop / "Fairy.lnk")
     assert com["remember"] is True
 
 
@@ -841,7 +841,7 @@ def test_one_drives_desktop_is_the_one_written_to(tmp_path, monkeypatch, written
 
     made = launcher.install_shortcuts()
 
-    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert made == [programs / "Fairy.lnk", desktop / "Fairy.lnk"]
     assert not (home / "Desktop").exists()
 
 
@@ -934,7 +934,7 @@ def test_the_flag_makes_the_shortcuts_and_starts_nothing(profile, written, monke
     monkeypatch.setattr(launcher, "say", lines.append)
 
     assert launcher.main(["--shortcut"]) == 0
-    assert any("Ultron.lnk" in line for line in lines)
+    assert any("Fairy.lnk" in line for line in lines)
 
 
 def test_a_profile_with_neither_folder_says_why(profile, written, monkeypatch):
