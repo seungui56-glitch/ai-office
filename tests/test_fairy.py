@@ -324,3 +324,13 @@ def test_persona_ends_with_korean_only(monkeypatch):
     monkeypatch.setattr(fairy, "persona_text", lambda: "Fairy")
     out = fairy.apply_persona([{"role": "system", "content": "Reply in English."}, {"role": "user", "content": "hi"}])
     assert "Korean" in out[-1]["content"] and out[-1]["role"] == "system"
+
+
+def test_built_exe_in_dist_beats_the_source(tmp_path):
+    from ultron import fairy
+
+    app = tmp_path / "AnimBrain"
+    (app / "dist" / "AnimBrain" / "_internal").mkdir(parents=True)
+    (app / "main.py").write_text("print(1)")
+    (app / "dist" / "AnimBrain" / "AnimeBrain.exe").write_text("x")
+    assert fairy.guess_launch(str(app)).endswith("AnimeBrain.exe")

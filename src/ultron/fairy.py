@@ -191,7 +191,10 @@ def apply_persona(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         {
             "role": "system",
             "content": "Answer only in Korean (한국어), in calm formal speech, whatever language the "
-            "instructions above are in. Never write a tool call out as text: call the tool.",
+            "instructions above are in. Never write a tool call out as text: call the tool. "
+            "Asked to do something on the PC, do it yourself with the tools (open_app, desktop_elements, "
+            "desktop_click, desktop_type, desktop_keys); never tell the user to do it by hand or say you can't "
+            "before trying.",
         }
     )
     return out
@@ -396,7 +399,7 @@ def _pnorm(s: str) -> str:
     return re.sub(r"[\s_\-.·]+", "", re.sub(r"^(the|my)\s+|\s+(app|program|프로그램|앱)$", "", s))
 
 
-def guess_launch(path: str) -> str:
+def guess_launch(path: str, depth: int = 0) -> str:
     """A folder -> what to run in it (a start script, an exe, a Python entry point), like Fairy did."""
     if not os.path.isdir(path):
         return path
@@ -410,6 +413,21 @@ def guess_launch(path: str) -> str:
     for low, n in sorted(names.items()):
         if low.endswith(".exe") and not re.search(r"unins|setup|install|update|crash", low):
             return os.path.join(path, n)
+    # A built app (PyInstaller and the like) keeps its exe in dist/<App>/ or build/.
+    for sub in ("dist", "release", "bin", "build"):
+        if sub in names and depth < 2:
+            inner = os.path.join(path, names[sub])
+            got = guess_launch(inner, depth + 1)
+            if got != inner:
+                return got
+            try:
+                kids = sorted(k for k in os.listdir(inner) if os.path.isdir(os.path.join(inner, k)))
+            except OSError:
+                kids = []
+            for k in kids:
+                got = guess_launch(os.path.join(inner, k), depth + 2)
+                if got.lower().endswith(".exe"):
+                    return got
     for r in _RUNNERS[4:]:
         if r in names:
             return os.path.join(path, names[r])
