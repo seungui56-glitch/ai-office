@@ -276,3 +276,35 @@ def test_open_app_launches_the_users_own_program(tmp_path, monkeypatch):
     out = pc_control.run("open_app", {"name": "AnimeBrain", "args": "--url https://youtu.be/x"}, "animebrain 켜 줘")
     assert out.startswith("Opened Anime Brain")
     assert ran == [({"cmd": "x"}, ["--url", "https://youtu.be/x"])]
+
+
+def test_own_program_and_link_go_straight_in(monkeypatch):
+    import json as _json
+
+    from ultron import fairy
+    from ultron.server import pc_control, ultron_brain
+
+    calls = []
+    monkeypatch.setattr(fairy, "programs", lambda *a, **k: {"AnimeBrain": {"cmd": "x"}, "사진": {"cmd": "y"}})
+    monkeypatch.setattr(pc_control, "_running", lambda key: 1)
+    monkeypatch.setattr(ultron_brain.time, "sleep", lambda s: None)
+
+    def tool(conv, name, args, said=""):
+        calls.append((name, args))
+        if name == "open_app":
+            return "Opened AnimeBrain."
+        if name == "desktop_elements":
+            return _json.dumps({"window": "AnimeBrain", "elements": ["#1 Text 유튜브 링크", "#2 Edit 주소", "#3 Button 분석 시작"]})
+        return "ok"
+
+    monkeypatch.setattr(ultron_brain, "_run_tool", tool)
+    said = "AnimeBrain 켜서 https://www.youtube.com/watch?v=smSmgJdttfI 분석해 줘"
+    out = ultron_brain._own_app("c", said)
+    assert "분석 시작" in out
+    assert calls[0] == ("open_app", {"name": "AnimeBrain"})
+    assert ("desktop_type", {"app": "AnimeBrain", "id": 2, "text": "https://www.youtube.com/watch?v=smSmgJdttfI"}) in calls
+    assert ("desktop_click", {"app": "AnimeBrain", "id": 3}) in calls
+    calls.clear()
+    assert ultron_brain._own_app("c", "애니브레인 꺼 줘") is None
+    assert ultron_brain._own_app("c", "오늘 날씨 알려줘") is None
+    assert ultron_brain._own_app("c", "animebrain 켜") == "AnimeBrain을(를) 켰습니다."

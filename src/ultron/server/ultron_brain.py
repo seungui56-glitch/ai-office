@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import smtplib
+import subprocess
 import sys
 import threading
 import time
@@ -1833,7 +1834,88 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
+_OWN_GO = re.compile(r"켜|열어|열고|열기|실행|띄워|시작|돌려|분석|넣고|넣어|\b(start|open|launch|run|analy[sz]e)\b", re.I)
+_OWN_STOP = re.compile(r"닫|끄|꺼|종료|삭제|지워|\b(close|quit|exit|stop|kill|delete|remove)\b", re.I)
+_URL_IN = re.compile(r"https?://[^\s\"'<>]+")
+_GO_BUTTON = re.compile(r"분석|시작|실행|확인|추가|불러|가져|analy[sz]e|start|run|go\b|load|import|add|process|ok\b", re.I)
+
+
+def _own_app(conv: str, said: str) -> str | None:
+    """"animebrain 켜서 https://youtu.be/... 분석해 줘": the user's own program (registered in
+    Fairy or on the Desktop) is opened straight away, not left to a small model that may
+    write the tool call out as text; a link in the request is put into its first text box
+    and its start/analyse button pressed."""
+    if not _OWN_GO.search(said) or _OWN_STOP.search(said):
+        return None
+    try:
+        from ultron import fairy
+
+        progs = fairy.programs()
+    except Exception:  # noqa: BLE001
+        return None
+    flat = fairy._pnorm(_URL_IN.sub(" ", said))
+    names = [n for n in progs if len(fairy._pnorm(n)) >= 4 and fairy._pnorm(n) in flat]
+    if not names:
+        return None
+    name = max(names, key=lambda n: len(fairy._pnorm(n)))
+    opened = _run_tool(conv, "open_app", {"name": name}, said)
+    if not opened.startswith(("Opened", f"{name} was already open")):
+        return opened
+    url = (_URL_IN.search(said) or [None])[0]
+    if not url:
+        return f"{name}을(를) 켰습니다."
+    from ultron.server import pc_control
+
+    for _ in range(40):  # its window can take a while (a Python app loads first)
+        if pc_control._running(name):
+            break
+        time.sleep(0.5)
+    else:
+        _to_clipboard(url)
+        return f"{name}을(를) 켰는데 창을 찾지 못해 링크를 넣지 못했습니다. 링크는 클립보드에 복사해 두었으니 Ctrl+V로 붙여 넣어 주십시오."
+    time.sleep(1.5)
+    page = _run_tool(conv, "desktop_elements", {"app": name}, said)
+    box = button = None
+    for item in _elements(page):
+        m = re.fullmatch(r"#(\d+)\s+(\S+)\s*(.*)", item.strip())
+        if not m:
+            continue
+        if box is None and m[2] in ("Edit", "ComboBox", "Document"):
+            box = int(m[1])
+        elif box is not None and button is None and m[2] in ("Button", "Hyperlink") and _GO_BUTTON.search(m[3]):
+            button = (int(m[1]), m[3])
+    if box is None:
+        _to_clipboard(url)
+        return f"{name}을(를) 켰습니다. 링크를 넣을 칸을 찾지 못해 클립보드에 복사해 두었습니다. Ctrl+V로 붙여 넣어 주십시오."
+    _run_tool(conv, "desktop_type", {"app": name, "id": box, "text": url}, said)
+    if button:
+        _run_tool(conv, "desktop_click", {"app": name, "id": button[0]}, said)
+        return f"{name}을(를) 켜고 링크를 넣은 뒤 '{button[1]}'을(를) 눌렀습니다."
+    _run_tool(conv, "desktop_keys", {"app": name, "keys": "enter"}, said)
+    return f"{name}을(를) 켜고 링크를 넣은 뒤 Enter를 눌렀습니다."
+
+
+def _elements(page: str) -> list[str]:
+    m = re.search(r"\{.*\}", page or "", re.S)
+    try:
+        got = json.loads(m[0]) if m else None
+    except ValueError:
+        return []
+    items = got.get("elements") if isinstance(got, dict) else None
+    return [str(i) for i in items or []]
+
+
+def _to_clipboard(text: str) -> None:
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["clip"], input=text.encode("utf-16le"), check=False, timeout=5)  # noqa: S603,S607
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _instant(conv: str, said: str) -> str | None:
+    if (own := _own_app(conv, said)) is not None:
+        return own
     text = _FILLER.sub("", said.strip())
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
