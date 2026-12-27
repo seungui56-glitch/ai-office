@@ -115,3 +115,13 @@ def test_open_hud_rechecks_window_before_launching_edge(
 
     assert focus_count == 2
     assert calls == []
+
+
+def test_the_hud_page_named_fairy_is_ours(monkeypatch):
+    from ultron import ultron_desktop as d
+
+    class R:
+        text = "<html><head><title>Fairy</title></head></html>"
+
+    monkeypatch.setattr(d.httpx, "get", lambda *a, **k: R())
+    assert d._is_hud(5173)

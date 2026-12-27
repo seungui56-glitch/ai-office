@@ -154,10 +154,8 @@ def _is_ultron(port: int) -> bool:
 
 def _is_hud(port: int) -> bool:
     try:
-        return (
-            "<title>Ultron</title>"
-            in httpx.get(f"http://localhost:{port}/", timeout=2).text
-        )
+        page = httpx.get(f"http://localhost:{port}/", timeout=2).text
+        return "<title>Fairy</title>" in page or "<title>Ultron</title>" in page
     except httpx.HTTPError:
         return False
 

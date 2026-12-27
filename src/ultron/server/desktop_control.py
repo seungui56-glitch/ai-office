@@ -498,7 +498,7 @@ def _ours(hwnd: int) -> bool:
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     buf = ctypes.create_unicode_buffer(64)
     _user32.GetWindowTextW(hwnd, buf, 64)
-    return buf.value == "Ultron" or pid.value == _kernel32.GetCurrentProcessId()
+    return buf.value in ("Fairy", "Ultron") or pid.value == _kernel32.GetCurrentProcessId()
 
 
 def _front() -> int:
@@ -635,7 +635,7 @@ def _find_hwnd(want: str, alias: str, min_rank: int = 1) -> int | None:
             except psutil.Error:
                 exes[pid.value] = ""
         exe = exes[pid.value]
-        if buf.value == "Ultron" or _automated(pid.value):
+        if buf.value in ("Fairy", "Ultron") or _automated(pid.value):
             return True  # Ultron's own HUD window or its own browser, never "the user's Edge"
         # UWP apps (Calculator, Settings) live in an ApplicationFrameHost window
         # titled with the app's name, so the title match covers them.
