@@ -1853,8 +1853,8 @@ def _own_app(conv: str, said: str) -> str | None:
         progs = fairy.programs()
     except Exception:  # noqa: BLE001
         return None
-    flat = fairy._pnorm(_URL_IN.sub(" ", said))
-    names = [n for n in progs if len(fairy._pnorm(n)) >= 4 and fairy._pnorm(n) in flat]
+    flat = fairy._pnorm(fairy.ko_names(_URL_IN.sub(" ", said)))
+    names = [n for n in progs if fairy.name_in(n, flat)]
     if not names:
         return None
     name = max(names, key=lambda n: len(fairy._pnorm(n)))

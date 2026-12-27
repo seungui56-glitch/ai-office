@@ -308,3 +308,19 @@ def test_own_program_and_link_go_straight_in(monkeypatch):
     assert ultron_brain._own_app("c", "애니브레인 꺼 줘") is None
     assert ultron_brain._own_app("c", "오늘 날씨 알려줘") is None
     assert ultron_brain._own_app("c", "animebrain 켜") == "AnimeBrain을(를) 켰습니다."
+
+
+def test_program_names_allow_slips_and_korean():
+    from ultron import fairy
+
+    for said in ("animebrain 켜서 분석해 줘", "애니브레인 켜", "AnimBrain 실행"):
+        assert fairy.name_in("AnimBrain", fairy._pnorm(fairy.ko_names(said)))
+    assert not fairy.name_in("AnimBrain", fairy._pnorm("오늘 브레인스토밍 하자"))
+
+
+def test_persona_ends_with_korean_only(monkeypatch):
+    from ultron import fairy
+
+    monkeypatch.setattr(fairy, "persona_text", lambda: "Fairy")
+    out = fairy.apply_persona([{"role": "system", "content": "Reply in English."}, {"role": "user", "content": "hi"}])
+    assert "Korean" in out[-1]["content"] and out[-1]["role"] == "system"

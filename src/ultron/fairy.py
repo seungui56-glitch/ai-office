@@ -185,6 +185,15 @@ def apply_persona(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             content = _SIR.sub(call, _ULTRON_WORD.sub(who, content))
             m = {**m, "content": content}
         out.append(m)
+    # Last, so it outweighs "Reply in English" from the HUD's own prompt (small models
+    # follow the latest instruction).
+    out.append(
+        {
+            "role": "system",
+            "content": "Answer only in Korean (한국어), in calm formal speech, whatever language the "
+            "instructions above are in. Never write a tool call out as text: call the tool.",
+        }
+    )
     return out
 
 
@@ -448,15 +457,50 @@ def programs(p: FairyPaths | None = None, desktop: list[Path] | None = None) -> 
     return out
 
 
+# Spoken Korean names of programs whose names are English.
+KO_NAMES = {"애니브레인": "animebrain", "애니메브레인": "animebrain", "애니메이션브레인": "animebrain", "블렌더": "blender"}
+
+
+def ko_names(text: str) -> str:
+    for ko, en in KO_NAMES.items():
+        text = text.replace(ko, en)
+    return text
+
+
+def close_name(a: str, b: str) -> bool:
+    """Spelling slips: "animebrain" and "AnimBrain" are the same program (both 5+ letters,
+    at most one letter in ten off)."""
+    import difflib
+
+    if len(a) < 5 or len(b) < 5:
+        return False
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.88
+
+
+def name_in(name: str, flat: str) -> bool:
+    """Does the (normalised) sentence *flat* mention the program *name*, allowing a slip?"""
+    n = _pnorm(name)
+    if len(n) < 4:
+        return False
+    if n in flat:
+        return True
+    if len(n) < 5:
+        return False
+    return any(close_name(n, flat[i : i + k]) for k in (len(n) - 1, len(n), len(n) + 1) for i in range(0, max(1, len(flat) - k + 1)))
+
+
 def find_program(name: str, p: FairyPaths | None = None, desktop: list[Path] | None = None) -> tuple[str, dict[str, str]] | None:
     """The user's own program called *name*: exact (spaces and case ignored), then one whose
     name contains it or is contained in it (at least 3 letters), then its description."""
-    q = _pnorm(name)
+    q = _pnorm(ko_names(name))
     if len(q) < 2:
         return None
     progs = programs(p, desktop)
     for n, info in progs.items():
         if _pnorm(n) == q:
+            return n, info
+    for n, info in progs.items():
+        if close_name(_pnorm(n), q):
             return n, info
     if len(q) >= 3:
         # Loose matches only among the programs registered in Fairy, and a Desktop item
