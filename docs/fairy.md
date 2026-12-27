@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\install-fairy.ps1
 ```powershell
 uv run ultron fairy brain          # 질문
 uv run ultron fairy brain --local  # 울트론 로컬 모델 (qwen3.5:2b)
-uv run ultron fairy brain --claude --model claude-opus-5-5
+uv run ultron fairy brain --claude --model claude-sonnet-5-6
 uv run ultron fairy status
 ```
 

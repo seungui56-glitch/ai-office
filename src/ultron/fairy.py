@@ -888,7 +888,7 @@ def read_note(name: str, roots: list[Path] | None = None, limit: int = 4000) -> 
 
 # -- which brain: Claude or the local Ollama model -----------------------------------
 
-CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+CLAUDE_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5")
 LOCAL_MODEL = "qwen3.5:2b"
 
 

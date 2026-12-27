@@ -51,7 +51,7 @@ def _save_brain(choice: dict[str, str]) -> None:
 @fairy_group.command("brain")
 @click.option("--claude", "pick", flag_value="claude", help="Claude로 정하기 (묻지 않음)")
 @click.option("--local", "pick", flag_value="local", help="울트론 로컬 모델로 정하기 (묻지 않음)")
-@click.option("--model", default="", help="Claude 모델 (기본 claude-sonnet-5-5)")
+@click.option("--model", default="", help="Claude 모델 (기본 claude-sonnet-5-6)")
 def brain(pick: str | None, model: str) -> None:
     """Claude를 쓸지, 울트론 로컬 모델을 쓸지 정합니다."""
     keys = first_run.read_keys()
