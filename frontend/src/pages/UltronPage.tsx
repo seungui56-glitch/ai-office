@@ -16,6 +16,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
+import { ClaudeLogin } from '../components/ClaudeLogin';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
@@ -2452,6 +2453,8 @@ export function UltronPage() {
                 </label>
               </fieldset>
             )}
+
+            <ClaudeLogin />
 
             <fieldset>
               <legend>Theme</legend>

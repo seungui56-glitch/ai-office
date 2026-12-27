@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import getpass
-import os
-
 import click
 
-from ultron import fairy, first_run
+from ultron import claude_app, fairy, first_run
 
 
 @click.group()
@@ -16,28 +13,18 @@ def fairy_group() -> None:
 
 
 def _ask_brain(keys: dict[str, str]) -> dict[str, str]:
+    signed_in = claude_app.logged_in(force=True)
     click.echo("")
     click.echo(f"지금 두뇌: {fairy.current_brain(keys)}")
     click.echo("어느 두뇌로 생각할까요?")
-    click.echo("  1) Claude (유료 API 키 필요, 한국어와 복잡한 일에 강함)")
+    click.echo("  1) Claude (이 PC의 Claude 로그인으로, 구독 한도 안에서. API 키 없음)")
     click.echo(f"  2) 울트론 로컬 모델 ({fairy.LOCAL_MODEL}, 무료, 인터넷 없이, 가벼운 대화용)")
-    pick = click.prompt("번호", type=click.Choice(["1", "2"]), default="2", show_choices=False)
+    pick = click.prompt("번호", type=click.Choice(["1", "2"]), default="1" if signed_in else "2", show_choices=False)
     if pick == "2":
         return fairy.brain_keys("local")
-    click.echo("Claude 모델:")
-    for i, m in enumerate(fairy.CLAUDE_MODELS, 1):
-        click.echo(f"  {i}) {m}")
-    m = click.prompt("번호", type=click.Choice(["1", "2", "3"]), default="2", show_choices=False)
-    model = fairy.CLAUDE_MODELS[int(m) - 1]
-    have = keys.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
-    key = ""
-    if have:
-        click.echo(f"저장된 Claude API 키를 씁니다 ({first_run.mask(have)}).")
-    else:
-        click.echo("Claude API 키(sk-ant-...)를 붙여 넣어 주십시오. 화면에 보이지 않고, 이 PC에만 저장됩니다.")
-        click.echo("키는 https://console.anthropic.com 에서 만듭니다. 비우면 키 없이 저장합니다(로컬 모델이 대신 답함).")
-        key = getpass.getpass("키: ").strip()
-    return fairy.brain_keys("claude", model, key)
+    if not signed_in:
+        click.echo("이 PC에 Claude 로그인이 없습니다. Fairy를 켠 뒤 Settings > Claude에서 로그인해 주십시오.")
+    return fairy.brain_keys("claude-app")
 
 
 def _save_brain(choice: dict[str, str]) -> None:
@@ -49,16 +36,16 @@ def _save_brain(choice: dict[str, str]) -> None:
 
 
 @fairy_group.command("brain")
-@click.option("--claude", "pick", flag_value="claude", help="Claude로 정하기 (묻지 않음)")
+@click.option("--claude", "pick", flag_value="claude-app", help="이 PC의 Claude 로그인으로 정하기 (API 키 없음)")
 @click.option("--local", "pick", flag_value="local", help="울트론 로컬 모델로 정하기 (묻지 않음)")
-@click.option("--model", default="", help="Claude 모델 (기본 claude-sonnet-5-6)")
+@click.option("--model", default="", help="Claude 모델 (기본 claude-opus-5-6)")
 def brain(pick: str | None, model: str) -> None:
     """Claude를 쓸지, 울트론 로컬 모델을 쓸지 정합니다."""
     keys = first_run.read_keys()
     if pick == "local":
         _save_brain(fairy.brain_keys("local"))
-    elif pick == "claude":
-        _save_brain(fairy.brain_keys("claude", model))
+    elif pick == "claude-app":
+        _save_brain(fairy.brain_keys("claude-app", model))
     else:
         _save_brain(_ask_brain(keys))
 
@@ -94,7 +81,9 @@ def import_cmd(vault: str | None, knowledge: str | None, office: str | None, no_
     first_run.write_keys(keys)
     if no_brain_question:
         if not keys.get("ULTRON_PERSONA"):
-            _save_brain(fairy.brain_keys("local"))
+            choice = fairy.brain_keys("local")
+            del choice["ULTRON_CLAUDE_APP"]  # not asked: a signed-in Claude may still answer
+            _save_brain(choice)
         return
     _save_brain(_ask_brain(keys))
 

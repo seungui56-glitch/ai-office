@@ -110,7 +110,7 @@ def test_persona_replaces_ultron_only_when_on(home, monkeypatch):
     assert out[0]["role"] == "system" and "당신은 'Fairy'" in out[0]["content"] and "'마스터'" in out[0]["content"]
     assert out[1]["content"] == "You are Fairy. Address the user as 마스터."
     assert out[2]["content"] == "I am Fairy, 마스터, an Artificial Intelligence."
-    assert out[3] == msgs[2]  # what the user said is never rewritten
+    assert out[-1] == msgs[2]  # what the user said is never rewritten
     assert fairy.ready_line() == "네, 마스터." and "마스터" in fairy.offline_line()
 
 
@@ -172,9 +172,9 @@ def test_cli_import_asks_which_brain(home):
     keys = first_run.read_keys()
     assert keys["ULTRON_PERSONA"] == "fairy" and keys["ULTRON_PROVIDER"] == "" and keys["ULTRON_CALL_ME"] == "마스터"
     r = CliRunner().invoke(cli, ["fairy", "brain", "--claude", "--model", "claude-haiku-5-5"])
-    assert r.exit_code == 0 and first_run.read_keys()["ULTRON_PROVIDER"] == "claude"
+    assert r.exit_code == 0 and first_run.read_keys()["ULTRON_PROVIDER"] == "claude-app"
     r = CliRunner().invoke(cli, ["fairy", "status"])
-    assert "Claude (claude-haiku-5-5)" in r.output
+    assert "Claude 로그인 (claude-haiku-5-5" in r.output
 
 
 def test_korean_wake_word_and_pack():
@@ -323,7 +323,44 @@ def test_persona_ends_with_korean_only(monkeypatch):
 
     monkeypatch.setattr(fairy, "persona_text", lambda: "Fairy")
     out = fairy.apply_persona([{"role": "system", "content": "Reply in English."}, {"role": "user", "content": "hi"}])
-    assert "Korean" in out[-1]["content"] and out[-1]["role"] == "system"
+    assert out[-1] == {"role": "user", "content": "hi"}  # the request stays last
+    assert "Korean" in out[-2]["content"] and out[-2]["role"] == "system"
+
+
+def test_claude_gets_room_to_think_and_no_temperature(monkeypatch):
+    """Current Claude models refuse a temperature and think inside max_tokens."""
+    import contextlib
+
+    import httpx
+
+    from ultron.server import pilot_mode, ultron_brain
+
+    assert fairy.brain_keys("claude")["ULTRON_BRAIN_MODEL"] == "claude-opus-5-6"
+    monkeypatch.setenv("ULTRON_PROVIDER", "claude")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.delenv("ULTRON_API_BASE", raising=False)
+    sent = []
+
+    class R:
+        def raise_for_status(self): ...
+
+        def iter_lines(self):
+            return iter(['data: {"choices":[{"delta":{"content":"ok"}}]}', "data: [DONE]"])
+
+    @contextlib.contextmanager
+    def stream(method, url, json=None, **kw):
+        sent.append((url, json))
+        yield R()
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    msgs = [{"role": "user", "content": "hi"}]
+    list(ultron_brain._chat_stream(msgs, model="claude-opus-5-6"))
+    list(pilot_mode._stream(msgs))
+    assert len(sent) == 2
+    for url, body in sent:
+        assert url == "https://api.anthropic.com/v1/chat/completions"
+        assert "temperature" not in body and "reasoning_effort" not in body
+        assert body["max_tokens"] >= 4000
 
 
 def test_built_exe_in_dist_beats_the_source(tmp_path):

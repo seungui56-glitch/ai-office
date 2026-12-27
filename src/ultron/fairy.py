@@ -185,18 +185,19 @@ def apply_persona(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             content = _SIR.sub(call, _ULTRON_WORD.sub(who, content))
             m = {**m, "content": content}
         out.append(m)
-    # Last, so it outweighs "Reply in English" from the HUD's own prompt (small models
-    # follow the latest instruction).
-    out.append(
-        {
-            "role": "system",
-            "content": "Answer only in Korean (한국어), in calm formal speech, whatever language the "
-            "instructions above are in. Never write a tool call out as text: call the tool. "
-            "Asked to do something on the PC, do it yourself with the tools (open_app, desktop_elements, "
-            "desktop_click, desktop_type, desktop_keys); never tell the user to do it by hand or say you can't "
-            "before trying.",
-        }
-    )
+    # Right before the user's last message: late, so it outweighs "Reply in English" from
+    # the HUD's own prompt on small models, but never after it, since the brain takes the
+    # last message as the request and everything before it as already handled.
+    note = {
+        "role": "system",
+        "content": "Answer only in Korean (한국어), in calm formal speech, whatever language the "
+        "instructions above are in. Never write a tool call out as text: call the tool. "
+        "Asked to do something on the PC, do it yourself with the tools (open_app, desktop_elements, "
+        "desktop_click, desktop_type, desktop_keys); never tell the user to do it by hand or say you can't "
+        "before trying.",
+    }
+    at = next((i for i in range(len(out) - 1, -1, -1) if out[i].get("role") == "user"), len(out))
+    out.insert(at, note)
     return out
 
 
@@ -904,20 +905,41 @@ def brain_keys(choice: str, model: str = "", api_key: str = "") -> dict[str, str
         "ULTRON_FX": "0",
         "OMNIROUTE_LOCAL_FALLBACK": LOCAL_MODEL,
     }
-    if choice == "claude":
+    if choice == "claude-app":
+        base.update(
+            ULTRON_PROVIDER="claude-app",
+            ULTRON_API_BASE="",
+            ULTRON_BRAIN_MODEL=model or CLAUDE_MODELS[0],
+            ULTRON_CLAUDE_APP="1",
+        )
+    elif choice == "claude":
         base.update(
             ULTRON_PROVIDER="claude",
             ULTRON_API_BASE="",
-            ULTRON_BRAIN_MODEL=model or CLAUDE_MODELS[1],
+            ULTRON_BRAIN_MODEL=model or CLAUDE_MODELS[0],
         )
         if api_key:
             base["ANTHROPIC_API_KEY"] = api_key
     else:
-        base.update(ULTRON_PROVIDER="", ULTRON_API_BASE="", ULTRON_BRAIN_MODEL="")
+        base.update(
+            ULTRON_PROVIDER="",
+            ULTRON_API_BASE="",
+            ULTRON_BRAIN_MODEL="",
+            ULTRON_CLAUDE_APP="0",  # chosen: don't switch to a signed-in Claude by itself
+        )
     return base
 
 
+def brain_choice(choice: str) -> dict[str, str]:
+    """Only which brain thinks: the voice and language settings stay as they are."""
+    names = ("ULTRON_PROVIDER", "ULTRON_API_BASE", "ULTRON_BRAIN_MODEL", "ULTRON_CLAUDE_APP")
+    keys = brain_keys(choice)
+    return {k: keys[k] for k in names}
+
+
 def current_brain(keys: dict[str, str]) -> str:
+    if keys.get("ULTRON_PROVIDER", "").strip() == "claude-app":
+        return f"Claude 로그인 ({keys.get('ULTRON_BRAIN_MODEL') or CLAUDE_MODELS[0]}, API 키 없음)"
     if keys.get("ULTRON_PROVIDER", "").strip() == "claude":
         return f"Claude ({keys.get('ULTRON_BRAIN_MODEL') or CLAUDE_MODELS[2]})"
     if not keys.get("ULTRON_PROVIDER", "").strip():

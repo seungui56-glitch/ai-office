@@ -35,6 +35,8 @@ os.environ["OPENJARVIS_HOME"] = str(_TEST_HOME)
 # at a developer's real file even when OPENJARVIS_HOME is isolated, so remove
 # it before config.py and its import-time constants are initialized.
 os.environ.pop("OPENJARVIS_CONFIG", None)
+# Never the signed-in Claude Code of whoever runs the tests.
+os.environ["ULTRON_CLAUDE_APP"] = "0"
 
 from ultron.core.config import GpuInfo, HardwareInfo, load_config  # noqa: E402
 from ultron.core.events import EventBus, reset_event_bus  # noqa: E402

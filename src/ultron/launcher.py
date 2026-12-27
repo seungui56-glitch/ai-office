@@ -135,6 +135,24 @@ def check_ai(keys: dict[str, str]) -> list[Check]:
     provider = keys.get("ULTRON_PROVIDER", "").strip().lower()
     table = first_run.providers()
     setup = f"run: {first_run.SETUP_HINT}"
+    from ultron import claude_app, fairy
+
+    auto = (
+        not provider
+        and keys.get("ULTRON_PERSONA", "").strip().lower() == fairy.NAME
+        and keys.get("ULTRON_CLAUDE_APP", "").strip() != "0"
+    )
+    if provider == claude_app.PROVIDER or auto:
+        if claude_app.logged_in():
+            return [Check(True, "AI: Claude (signed in on this PC, no API key)")]
+        if provider:
+            return [
+                Check(
+                    False,
+                    "Claude Code isn't installed or signed in on this PC",
+                    "Fairy settings > Claude, or run: claude auth login",
+                )
+            ]
     if provider:
         if provider not in table:
             return [Check(False, f"Unknown ULTRON_PROVIDER '{provider}'", setup)]

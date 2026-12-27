@@ -253,6 +253,9 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
 
     from ultron.server import ultron_brain as b
 
+    if b._claude_app():
+        yield from b._claude_app_stream(messages, [])
+        return
     url, headers, model = b._endpoint(b.BRAIN_MODEL)
     body: dict[str, Any] = {
         "model": model,
@@ -261,6 +264,9 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         "temperature": 0.1,
         "stream": True,
     }
+    if b._is_claude(url):  # refuses a temperature, and thinks inside max_tokens
+        body.pop("temperature")
+        body["max_tokens"] = b.CLAUDE_MAX_TOKENS
     tries = [body]
     if not headers:  # OmniRoute: Pilot's own model first, the brain's if that fails
         body["reasoning_effort"] = "none"
@@ -314,9 +320,12 @@ def _post(  # noqa: ANN001
 ):
     """The reply's text as it streams; TimeoutError if none came in `first` seconds
     (OmniRoute's keepalives hide a silent model from the read timeout)."""
+    from ultron.server import ultron_brain as b
+
     began, waiting = time.time(), first is not None
+    read = b.CLAUDE_READ_S if b._is_claude(url) else 20
     with httpx.stream(
-        "POST", url, json=body, headers=headers, timeout=httpx.Timeout(60, read=20)
+        "POST", url, json=body, headers=headers, timeout=httpx.Timeout(60, read=read)
     ) as r:
         r.raise_for_status()  # before any text, so a fallback never repeats a line
         for line in r.iter_lines():

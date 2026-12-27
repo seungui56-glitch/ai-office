@@ -91,6 +91,17 @@ def _accepts_reasoning_effort(url: str, headers: dict[str, str]) -> bool:
     return not headers or "integrate.api.nvidia.com" in url
 
 
+def _is_claude(url: str) -> bool:
+    return "api.anthropic.com" in url
+
+
+# Claude's current models always think before they answer (it can't be turned off), and
+# that counts toward max_tokens: the usual 400-700 would cut the answer, or a tool call,
+# off. A cap, not a target: only what is written is billed.
+CLAUDE_MAX_TOKENS = 8000
+CLAUDE_READ_S = 90  # it can be silent while it thinks
+
+
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
     name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
@@ -914,9 +925,58 @@ def _local_stream(messages: list[dict[str, Any]]):
     return {"role": "assistant", "content": content}
 
 
+def _claude_app():  # noqa: ANN202
+    """The signed-in Claude Code on this PC when it is the brain, else None."""
+    from ultron import claude_app
+
+    return claude_app if claude_app.active() else None
+
+
+def _claude_app_stream(
+    messages: list[dict[str, Any]], tools: list[dict[str, Any]], effort: str = "low"
+):
+    """Claude Code's answer. If it can't, say why before the local model answers: a
+    weaker model must never pass for Claude."""
+    from ultron import claude_app
+
+    began, t = False, time.time()
+    try:
+        gen = claude_app.stream(messages, tools, effort)
+        while True:
+            try:
+                piece = next(gen)
+            except StopIteration as stop:
+                _say_route("cloud")
+                _BRAIN.update(
+                    t=t, model=claude_app.model(), ms=int((time.time() - t) * 1000)
+                )
+                return stop.value
+            began = True
+            yield piece
+    except claude_app.AppError as exc:
+        if began:
+            raise _NoBrain(str(exc)) from exc
+        _say_route("local", f"Claude Code failed ({exc})")
+        try:
+            local = _local_stream(messages)
+            first = next(local)
+        except (StopIteration, _NoLocalModel, httpx.HTTPError):
+            raise _NoBrain(str(exc)) from exc
+        yield f"{exc} 이번에는 로컬 모델이 답합니다. "
+        yield first
+        return (yield from local)
+
+
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     global _OMNIROUTE_DOWN_UNTIL
+    if _claude_app():
+        gen = _claude_app_stream(messages, _tools() if tools else [])
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                return stop.value
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
@@ -924,7 +984,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     body: dict[str, Any] = {
         "model": model,
         "messages": _signed(url, _unsigned(messages)),
-        "max_tokens": 700,
+        "max_tokens": CLAUDE_MAX_TOKENS if _is_claude(url) else 700,
     }
     if _accepts_reasoning_effort(url, headers):
         body["reasoning_effort"] = "none"
@@ -1055,6 +1115,12 @@ def _chat_stream(  # -> Generator[str, None, dict]
     A busy provider is asked again, after each of `waits` seconds, only when neither
     answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
+    if _claude_app():
+        return (
+            yield from _claude_app_stream(
+                messages, _tools(own_browser), "medium" if effort else "low"
+            )
+        )
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
@@ -1074,8 +1140,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
         # a provider directly: some reject reasoning_effort
         body.pop("reasoning_effort")
         # OpenAI's GPT-6 and Claude's new models refuse a temperature
-        if "api.openai.com" in url or "api.anthropic.com" in url:
+        if "api.openai.com" in url or _is_claude(url):
             body.pop("temperature")
+    if _is_claude(url):
+        body["max_tokens"] = CLAUDE_MAX_TOKENS
     content, calls, t = "", {}, time.time()
     try:
         with httpx.stream(
@@ -1084,7 +1152,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
             json=body,
             headers=headers,
             # a stalled or down model server hands over sooner
-            timeout=httpx.Timeout(60, connect=2.0, read=20),
+            timeout=httpx.Timeout(
+                60, connect=2.0, read=CLAUDE_READ_S if _is_claude(url) else 20
+            ),
         ) as r:
             try:
                 r.raise_for_status()
@@ -1846,6 +1916,8 @@ def _own_app(conv: str, said: str) -> str | None:
     write the tool call out as text; a link in the request is put into its first text box
     and its start/analyse button pressed."""
     if not _OWN_GO.search(said) or _OWN_STOP.search(said):
+        return None
+    if _claude_app():  # it reads the program's window itself, and does the whole request
         return None
     try:
         from ultron import fairy
@@ -3039,7 +3111,7 @@ def route_state() -> dict[str, Any]:
     one response. The OmniRoute probe is skipped when a provider key already answers
     without it: nothing about a gateway the brain doesn't use changes anything.
     """
-    direct = _uses_direct_cloud_router_for_brain()
+    direct = bool(_claude_app()) or _uses_direct_cloud_router_for_brain()
     return {
         "direct": direct,
         "routed": None if direct else _omniroute_models(),
@@ -3088,6 +3160,8 @@ def brain_mode(state: dict[str, Any] | None = None) -> dict[str, Any]:
 
 def _provider_name() -> str:
     """The provider ULTRON_PROVIDER names, spelled the way the user sees it."""
+    if _claude_app():
+        return "Claude"
     name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
     return name.capitalize() if name in PROVIDERS else "custom provider"
 
@@ -3689,6 +3763,46 @@ def fairy_live_stream(request: Request, after: int = 0) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+class _ClaudeUse(BaseModel):
+    on: bool
+
+
+@ultron_router.get("/v1/fairy/claude")
+def fairy_claude(request: Request, check: bool = False) -> dict[str, Any]:
+    """Is Claude Code installed and signed in on this PC, and does it answer?"""
+    _check(request)
+    from ultron import claude_app
+
+    return claude_app.info(force=check)
+
+
+@ultron_router.post("/v1/fairy/claude/login")
+def fairy_claude_login(request: Request) -> dict[str, Any]:
+    """Open Claude's own sign-in on this PC. Only from this PC."""
+    _check(request)
+    _local_only(request)
+    from ultron import claude_app
+
+    try:
+        claude_app.open_login()
+    except (claude_app.AppError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"opened": True}
+
+
+@ultron_router.post("/v1/fairy/claude/use")
+def fairy_claude_use(req: _ClaudeUse, request: Request) -> dict[str, Any]:
+    """Think with the signed-in Claude, or with the local model. Works at once."""
+    _check(request, json_body=True)
+    _local_only(request)
+    from ultron import claude_app, fairy, first_run
+
+    choice = fairy.brain_choice("claude-app" if req.on else "local")
+    first_run.write_keys({**first_run.read_keys(), **choice})
+    os.environ.update(choice)
+    return claude_app.info()
 
 
 @ultron_router.get("/v1/fairy/graph")

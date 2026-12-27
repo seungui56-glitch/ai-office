@@ -37,12 +37,15 @@ powershell -ExecutionPolicy Bypass -File $HOME\install-fairy.ps1
 ```powershell
 uv run ultron fairy brain          # 질문
 uv run ultron fairy brain --local  # 울트론 로컬 모델 (qwen3.5:2b)
-uv run ultron fairy brain --claude --model claude-sonnet-5-6
+uv run ultron fairy brain --claude # Claude 로그인 (기본 모델 claude-opus-5-6)
 uv run ultron fairy status
 ```
 
-Claude는 API 키(console.anthropic.com)가 필요하고, 키는 이 PC의 `~/.openjarvis/cloud-keys.env`에만 저장됩니다.
-Claude가 응답하지 않으면 로컬 모델이 대신 답합니다. 바꾼 뒤에는 울트론을 껐다 켜야 적용됩니다.
+Claude는 API 키 없이, 메인 PC에 로그인된 Claude Code를 통해 답합니다. 사용량은 그 계정의 구독 한도에서 빠집니다.
+로그인되어 있고 다른 클라우드 AI를 정해 두지 않았으면 Fairy가 알아서 Claude를 씁니다.
+로그인이 없으면 화면의 Settings > Claude에서 "Claude 로그인"을 누릅니다. Claude의 공식 로그인 창이 열리고,
+Fairy는 비밀번호나 저장된 로그인 정보를 보지 않습니다. 같은 곳에서 로컬 모델로 바꿀 수도 있습니다(바로 적용).
+Claude가 답하지 못하면 이유를 먼저 말하고 로컬 모델이 대신 답합니다.
 
 ## 켜기, 끄기
 

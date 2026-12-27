@@ -375,6 +375,15 @@ def _check_cloud_brain(*, probe_remote: bool = False) -> CheckResult:
         # "Start Ultron.cmd" loads cloud-keys.env; a plain shell has not.
         env = {**_load_keys(), **{k: v for k, v in os.environ.items() if v}}
         name = env.get("ULTRON_PROVIDER", "").strip().lower()
+        if name == "claude-app":
+            from ultron import claude_app
+
+            ok = claude_app.logged_in()
+            return CheckResult(
+                "Cloud brain",
+                "ok" if ok else "warn",
+                "Claude Code " + ("signed in" if ok else "isn't signed in"),
+            )
         if name in ultron_brain.PROVIDERS:
             _, key_name, model = ultron_brain.PROVIDERS[name]
             if not env.get(key_name, "").strip():
@@ -454,6 +463,8 @@ def _check_provider_keys() -> CheckResult:
             "Not set (local-only / OmniRoute auto)",
             fix=None,
         )
+    if provider == "claude-app":
+        return CheckResult("Cloud provider", "ok", "Claude Code (no API key)")
     if provider not in PROVIDERS:
         known = ", ".join(sorted(PROVIDERS))
         return CheckResult(
