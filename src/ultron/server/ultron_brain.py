@@ -638,7 +638,9 @@ _GUARD_DESKTOP = (
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "work you do by yourself each time the PC is turned on (add_startup_task, list_startup_tasks, "
-    "cancel_startup_task: never say you can't do something at startup), "
+    "cancel_startup_task: never say you can't do something at startup) or at set times (schedule_task, "
+    "list_scheduled_tasks, cancel_scheduled_task), the user's to-do list (add_todo, list_todos, "
+    "complete_todo, remove_todo), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
@@ -707,6 +709,7 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         pc_control,
+        routine_tools,
         self_dev,
         sentinel_mode,
     )
@@ -715,6 +718,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         assistant_tools,
+        routine_tools,
         sentinel_mode,
         self_dev,
     ]
@@ -755,6 +759,40 @@ def _tools_off() -> set[str]:
         return {str(n) for n in names}
     except (OSError, ValueError, TypeError):
         return set()
+
+
+def _tools_ask_file() -> Any:
+    return _tools_off_file().with_name("tools_ask.json")
+
+
+def _tools_ask() -> set[str]:
+    """Tools the user wants to be asked about each time (HUD tool menu)."""
+    try:
+        names = json.loads(_tools_ask_file().read_text(encoding="utf-8"))
+        return {str(n) for n in names}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+_PERMIT = "permit"  # a draft that only asks: may I use this tool for your request?
+_GRANTS: dict[str, set[str]] = {}  # conversation -> tools allowed for its current request
+
+
+def _needs_permission(conv: str, name: str, args: dict[str, Any], said: str) -> bool:
+    """Hold a tool marked "ask". A yes allows it until this one request is finished."""
+    if name not in _tools_ask() or name in _GRANTS.get(conv, ()):
+        return False
+    what = ", ".join(f"{k}={str(v)[:80]}" for k, v in args.items())
+    _DRAFTS[conv] = {
+        "ts": time.time(),
+        "kind": "pc",
+        "tool": name,
+        "action": _PERMIT,
+        "args": args,
+        "said": said,
+        "say": redact(f"'{name}' 도구를 써도 되겠습니까?" + (f" ({what})" if what else "")),
+    }
+    return True
 
 
 def _switched_off(name: str) -> str:
@@ -1267,6 +1305,8 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     fairy_live.publish("tool", redact(json.dumps(args, ensure_ascii=False, default=str)), name=name)
     if name in _tools_off():
         result = _switched_off(name)
+    elif _needs_permission(conv, name, args, said):
+        result = "NOT done yet: the user must allow this tool first. Stop here."
     else:
         result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
@@ -2302,6 +2342,15 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     draft = _DRAFTS.pop(conv, None)
     if draft and time.time() - draft.get("ts", time.time()) > PENDING_SECONDS:
         draft = None
+    if draft and draft.get("action") == _PERMIT and _YES.match(last):
+        # Allowed: do the request it was needed for, from the top, in the user's own words.
+        log_action(conv, f"allowed:{draft['tool']}", draft["args"], "")
+        _GRANTS.setdefault(conv, set()).add(draft["tool"])
+        last, draft = draft["said"], None
+        at = max(i for i, m in enumerate(messages) if m.get("role") == "user")
+        messages[at] = {"role": "user", "content": last}
+    else:
+        _GRANTS.pop(conv, None)  # a new request asks again
     if draft is not None:
         done = _approved(conv, draft, last)
         if done is not None:
@@ -2310,7 +2359,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
 
     quick = _instant(conv, last)
     if quick is not None:
-        yield quick
+        held = _DRAFTS.get(conv, {})
+        yield held["say"] if held.get("action") == _PERMIT else quick
         return
 
     from ultron.server import pilot_mode
@@ -2377,6 +2427,9 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     except Exception:  # live data is a bonus; never block the answer
         logger.exception("ultron prefetch failed")
         live = None
+    if _DRAFTS.get(conv, {}).get("action") == _PERMIT:
+        yield _DRAFTS[conv]["say"]
+        return
     if live and not re.search(r'Tool failed|"error"|:\n\[\]$', live):
         yield {"type": "effort", "level": "normal", "round": 0}
         logger.warning("ultron prefetch -> %s", live[:160].replace("\n", " "))
@@ -2993,13 +3046,14 @@ def ultron_vision(request: Request, on: bool, mini: bool = False) -> dict[str, A
 class _ToolSwitch(BaseModel):
     name: str
     on: bool
+    ask: bool | None = None  # None: leave as it is
 
 
 @ultron_router.get("/v1/ultron/tools")
 def ultron_tools(request: Request) -> list[dict[str, Any]]:
     """Every tool, with its group and whether it is on, for the HUD's tool menu."""
     _check(request)
-    off = _tools_off()
+    off, ask = _tools_off(), _tools_ask()
     groups = {
         t["function"]["name"]: m.__name__.rsplit(".", 1)[-1]
         for m in _modules()
@@ -3011,6 +3065,7 @@ def ultron_tools(request: Request) -> list[dict[str, Any]]:
             "description": t["function"].get("description", ""),
             "group": groups.get(name, "assistant"),
             "on": name not in off,
+            "ask": name in ask,
         }
         for t in _all_tools()
     ]
@@ -3032,6 +3087,10 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
         path = _tools_off_file()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(sorted(off)), encoding="utf-8")
+        if req.ask is not None:
+            ask = _tools_ask()
+            ask.add(req.name) if req.ask else ask.discard(req.name)
+            _tools_ask_file().write_text(json.dumps(sorted(ask)), encoding="utf-8")
     return {"on": req.on}
 
 
@@ -3782,6 +3841,46 @@ def fairy_startup_run(request: Request) -> dict[str, Any]:
         target=assistant_tools.run_startup_tasks, name="fairy-startup", daemon=True
     ).start()
     return {"tasks": len(assistant_tools.startup_tasks())}
+
+
+def _plans() -> dict[str, Any]:
+    from ultron.server import assistant_tools, routine_tools
+
+    return {
+        "todos": routine_tools.todos(),
+        "schedules": routine_tools.schedules(),
+        "startup": assistant_tools.startup_tasks(),
+    }
+
+
+class _PlanDone(BaseModel):
+    kind: str
+    id: int
+
+
+@ultron_router.get("/v1/fairy/plans")
+def fairy_plans(request: Request) -> dict[str, Any]:
+    """The to-do list, and what Fairy does by itself (set times, PC start)."""
+    _check(request)
+    return _plans()
+
+
+@ultron_router.post("/v1/fairy/plans/done")
+def fairy_plan_done(req: _PlanDone, request: Request) -> dict[str, Any]:
+    """Tick off a to-do, or cancel a scheduled or startup task."""
+    _check(request, json_body=True)
+    from ultron.server import assistant_tools, routine_tools
+
+    key = str(req.id)
+    if req.kind == "todos":
+        routine_tools.finish_todo(key)
+    elif req.kind == "schedules":
+        routine_tools.cancel_schedule(key)
+    elif req.kind == "startup":
+        assistant_tools.run("cancel_startup_task", {"id_or_text": key}, "")
+    else:
+        raise HTTPException(status_code=404, detail="Unknown list")
+    return _plans()
 
 
 class _ClaudeUse(BaseModel):

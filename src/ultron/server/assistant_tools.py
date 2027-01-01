@@ -354,6 +354,9 @@ def _scheduler() -> None:
             for _id, text in due:
                 push_event("reminder", f"Reminder: {text}")
                 _telegram(f"⏰ Reminder: {text}")
+            from ultron.server import routine_tools
+
+            routine_tools.tick()
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             # ponytail: one brief per day, between the set time and noon (PC may boot late).
@@ -388,7 +391,7 @@ STARTUP_SAID = re.compile(
     r"\b(?:starts?|boots?|turns? on|turned on|log ?in)\b|\b(?:at|on) (?:startup|boot|login)\b",
     re.I,
 )
-_STARTUP_RUN = threading.Lock()
+_TASK_RUN = threading.Lock()
 
 
 def startup_tasks() -> list[dict[str, Any]]:
@@ -441,26 +444,28 @@ def _wait_online(seconds: int = 60) -> None:
 
 
 def run_startup_tasks() -> None:
-    """Carry out every startup task, one after another, and say how each went."""
-    if not _STARTUP_RUN.acquire(blocking=False):
+    run_tasks(startup_tasks(), "PC 시작 작업")
+
+
+def run_tasks(tasks: list[dict[str, Any]], label: str) -> None:
+    """Carry out requests the user registered earlier, one after another, and say how
+    each went. One batch at a time: two can't drive the mouse together."""
+    if not tasks:
         return
-    try:
-        tasks = startup_tasks()
-        if not tasks:
-            return
+    with _TASK_RUN:
         from ultron import fairy, fairy_live
         from ultron.server import ultron_brain
 
         _wait_online()
         for t in tasks:
-            fairy_live.publish("said", f"[PC 시작] {t['text']}")
+            fairy_live.publish("said", f"[{label}] {t['text']}")
             messages = [
                 {
                     "role": "system",
-                    "content": "The PC was just turned on, and the user registered this request "
-                    "to be done by itself at that moment. Nobody may be at the keyboard: do it "
-                    "now with your tools, without asking back, then say in one or two sentences "
-                    "what happened, including anything that didn't work.",
+                    "content": f"The user registered this request earlier ({label}), and now is the "
+                    "moment to do it. Nobody may be at the keyboard: do it now with your tools, "
+                    "without asking back, then say in one or two sentences what happened, "
+                    "including anything that didn't work.",
                 },
                 {"role": "user", "content": t["text"]},
             ]
@@ -468,16 +473,14 @@ def run_startup_tasks() -> None:
                 text, pending = ultron_brain.reply("startup", fairy.apply_persona(messages))
                 text = ultron_brain.persona(text)
             except Exception as exc:  # noqa: BLE001 -- the next task still gets its turn
-                logger.warning("Startup task failed", exc_info=True)
+                logger.warning("Registered task failed", exc_info=True)
                 text, pending = f"하지 못했습니다 ({exc}).", False
             if pending:  # a risky step: never done without the user's yes
                 ultron_brain._DRAFTS.pop("startup", None)
                 text += " 확인이 필요한 일이라 실행하지 않았습니다. 직접 다시 시켜 주십시오."
             fairy_live.publish("reply", text)
-            push_event("startup", f"PC 시작 작업: {text}")
-            _telegram(f"🖥 PC 시작 작업: {t['text']}\n{text}")
-    finally:
-        _STARTUP_RUN.release()
+            push_event("task", f"{label}: {text}")
+            _telegram(f"🖥 {label}: {t['text']}\n{text}")
 
 
 def _warm_vision() -> None:
@@ -877,6 +880,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 )
             except Exception as exc:
                 brief[key] = f"unavailable ({exc})"
+        from ultron.server import routine_tools
+
+        brief["open_todos"] = routine_tools.todos()[:10]
         brief["reminders_today"] = [
             r
             for r in run("list_reminders", {}, "")["reminders"]

@@ -17,6 +17,7 @@ import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { ClaudeLogin } from '../components/ClaudeLogin';
+import { Plans } from '../components/Plans';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
@@ -428,7 +429,7 @@ export function UltronPage() {
   }, [relink]);
   const [draft, setDraft] = useState('');
   // Tool menu in the chat bar: opened by its button, or by typing "/" followed by a filter.
-  const [tools, setTools] = useState<{ name: string; description: string; group: string; on: boolean }[]>([]);
+  const [tools, setTools] = useState<{ name: string; description: string; group: string; on: boolean; ask?: boolean }[]>([]);
   const [toolMenu, setToolMenu] = useState(false);
   const toolsOpen = toolMenu || draft.startsWith('/');
   const toolFilter = draft.startsWith('/') ? draft.slice(1).trim().toLowerCase() : '';
@@ -436,7 +437,7 @@ export function UltronPage() {
   const loadTools = useCallback(() => {
     fetch(hub() + '/v1/ultron/tools', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : []))
-      .then((all: { name: string; description: string; group: string; on: boolean }[]) =>
+      .then((all: { name: string; description: string; group: string; on: boolean; ask?: boolean }[]) =>
         setTools(all.map((t) => ({ ...t, group: t.group.replace(/_tools$|_control$/, '').replace(/_/g, ' ') }))),
       )
       .catch(() => setTools([]));
@@ -445,12 +446,12 @@ export function UltronPage() {
     if (toolsOpen) loadTools();
   }, [toolsOpen, loadTools]);
   // The box shows what the server has: a refused or failed switch is read back.
-  const switchTool = (name: string, on: boolean) => {
-    setTools((all) => all.map((t) => (t.name === name ? { ...t, on } : t)));
+  const switchTool = (name: string, on: boolean, ask: boolean) => {
+    setTools((all) => all.map((t) => (t.name === name ? { ...t, on, ask } : t)));
     fetch(hub() + '/v1/ultron/tools', {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ name, on }),
+      body: JSON.stringify({ name, on, ask }),
     })
       .then((r) => {
         if (!r.ok) loadTools();
@@ -2256,7 +2257,7 @@ export function UltronPage() {
             {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
           </button>
         </Tip>
-        <Tip text="Tools menu: everything Fairy can use, switched on or off. Type / to filter.">
+        <Tip text="Tools menu: everything Fairy can use, and whether it may, must ask or may not. Type / to filter.">
           <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
             <LayoutGrid size={18} />
           </button>
@@ -2275,7 +2276,15 @@ export function UltronPage() {
                         <b>{t.name.replace(/_/g, ' ')}</b>
                         <span>{t.description}</span>
                       </button>
-                      <input type="checkbox" checked={t.on} onChange={(e) => switchTool(t.name, e.target.checked)} aria-label={`Enable ${t.name}`} />
+                      <select
+                        value={!t.on ? 'off' : t.ask ? 'ask' : 'on'}
+                        onChange={(e) => switchTool(t.name, e.target.value !== 'off', e.target.value === 'ask')}
+                        aria-label={`Permission for ${t.name}`}
+                      >
+                        <option value="on">허용</option>
+                        <option value="ask">물어보기</option>
+                        <option value="off">끄기</option>
+                      </select>
                     </div>
                   ))}
               </section>
@@ -2455,6 +2464,7 @@ export function UltronPage() {
             )}
 
             <ClaudeLogin />
+            <Plans />
 
             <fieldset>
               <legend>Theme</legend>
@@ -3040,7 +3050,7 @@ const CSS = `
 .jv-tools b{flex:none;font-size:13px}
 .jv-tools span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
 .jv-tools .off{opacity:.45}
-.jv-tools input[type=checkbox]{flex:none;width:16px;height:16px}
+.jv-tools select{flex:none;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:#061118;color:var(--text);font-size:12px}
 .jv-bar input{flex:1;min-width:0;height:44px;padding:0 12px;border:0;background:transparent;color:var(--text);font:16px/1 inherit}
 .jv-bar input::placeholder{color:var(--muted)}
 .jv-bar input:focus-visible{outline:none}

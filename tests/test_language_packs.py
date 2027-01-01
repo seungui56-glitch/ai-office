@@ -18,13 +18,13 @@ def test_the_confirmation_pattern_is_exactly_what_it_was_before_the_packs():
         r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|"
         r"confirm(ed)?|do it|"
         r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?|"
-        r"네|예|응|그래|좋아|진행해|보내|해줘)\b[\s.!,]*"
+        r"네|예|응|그래|좋아|진행해|보내|해줘|허락해|허락할게|허용해|써도 ?돼)\b[\s.!,]*"
         r"((please|sir|ultron)[\s.!,]*){0,2}$"
     )
     assert ultron_brain._YES.pattern == old
     assert (
         ultron_brain._NO.pattern
-        == r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do|아니|아뇨|하지 ?마|취소|그만)\b"
+        == r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do|아니요|아니|아뇨|안 ?돼|하지 ?마|취소|그만)\b"
     )
     assert (
         ultron_brain._YES_AND.pattern
@@ -33,7 +33,7 @@ def test_the_confirmation_pattern_is_exactly_what_it_was_before_the_packs():
 
 
 @pytest.mark.parametrize(
-    "said", ["yes", "Yes, please, Ultron", "haan bhej do", "ji", "go ahead sir", "네", "보내", "진행해", "해줘"]
+    "said", ["yes", "Yes, please, Ultron", "haan bhej do", "ji", "go ahead sir", "네", "보내", "진행해", "해줘", "허락해"]
 )
 def test_yes_phrases_still_approve(said):
     assert ultron_brain._YES.match(said)
