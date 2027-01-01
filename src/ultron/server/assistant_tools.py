@@ -20,10 +20,12 @@ from __future__ import annotations
 import base64
 import ctypes
 import io
+import json
 import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -105,6 +107,22 @@ TOOLS = [
     _fn(
         "cancel_reminder",
         "Cancel a reminder by its id or words.",
+        {"id_or_text": _S},
+        ["id_or_text"],
+    ),
+    _fn(
+        "add_startup_task",
+        "Register something for you to do by yourself every time this PC is turned on "
+        "('when the PC starts, open X and press its update button'). 'task' is the work itself as "
+        "one complete request in the user's language, without the 'when the PC starts' part. "
+        "It is carried out later with all your tools, like a normal request.",
+        {"task": _S},
+        ["task"],
+    ),
+    _fn("list_startup_tasks", "List what you do by yourself when the PC is turned on."),
+    _fn(
+        "cancel_startup_task",
+        "Cancel a startup task by its number or words.",
         {"id_or_text": _S},
         ["id_or_text"],
     ),
@@ -357,6 +375,109 @@ def _scheduler() -> None:
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
         time.sleep(15)
+
+
+# -- startup tasks -----------------------------------------------------------------
+# What the user wants done each time the PC is turned on. The desktop app, started by
+# Windows at login, asks for them once (/v1/fairy/startup/run).
+STARTUP_SAID = re.compile(
+    r"(?:컴퓨터|컴|피씨|PC|윈도우|노트북)(?:를|을|가|이)?\s*(?:을\s*)?"
+    r"(?:켜|켤|킬|키|부팅|시작|로그인)\S*(?:\s*(?:때마다|때|마다|직후|바로))?"
+    r"|부팅\S*(?:\s*(?:때마다|때|마다|직후))?"
+    r"|(?:when|whenever|every time|after|as soon as|once)\b.{0,30}"
+    r"\b(?:starts?|boots?|turns? on|turned on|log ?in)\b|\b(?:at|on) (?:startup|boot|login)\b",
+    re.I,
+)
+_STARTUP_RUN = threading.Lock()
+
+
+def startup_tasks() -> list[dict[str, Any]]:
+    try:
+        return json.loads(_kv("startup_tasks") or "[]")
+    except ValueError:
+        return []
+
+
+def add_startup_task(task: str) -> str:
+    task = re.sub(r"\s+", " ", task).strip()[:500]
+    if not task:
+        return "I need what to do when the PC starts."
+    if looks_secret(task):
+        return "I don't store passwords, codes or keys."
+    have = startup_tasks()
+    if any(t["text"] == task for t in have):
+        return f"Already registered: {task}"
+    if len(have) >= 10:
+        return "There are already 10 startup tasks. Ask which one to cancel first."
+    new = {"id": max((t["id"] for t in have), default=0) + 1, "text": task}
+    _kv("startup_tasks", json.dumps([*have, new], ensure_ascii=False))
+    note = ""
+    try:
+        from ultron import ultron_desktop
+
+        if ultron_desktop.IS_WIN and not ultron_desktop.autostart_on():
+            note = (
+                " But Fairy doesn't start with Windows now: tell the user to turn on "
+                "'윈도우 시작할 때 켜기' in the tray menu, or it won't run."
+            )
+    except Exception:  # noqa: BLE001 -- only a hint
+        logger.debug("autostart state unknown", exc_info=True)
+    return f"Registered. Every time the PC is turned on I will do this: {task}.{note}"
+
+
+def _wait_online(seconds: int = 60) -> None:
+    """Right after login the network can still be down, and Claude needs it."""
+    from ultron import claude_app
+
+    if not claude_app.active():
+        return
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            socket.create_connection(("api.anthropic.com", 443), timeout=3).close()
+            return
+        except OSError:
+            time.sleep(3)
+
+
+def run_startup_tasks() -> None:
+    """Carry out every startup task, one after another, and say how each went."""
+    if not _STARTUP_RUN.acquire(blocking=False):
+        return
+    try:
+        tasks = startup_tasks()
+        if not tasks:
+            return
+        from ultron import fairy, fairy_live
+        from ultron.server import ultron_brain
+
+        _wait_online()
+        for t in tasks:
+            fairy_live.publish("said", f"[PC 시작] {t['text']}")
+            messages = [
+                {
+                    "role": "system",
+                    "content": "The PC was just turned on, and the user registered this request "
+                    "to be done by itself at that moment. Nobody may be at the keyboard: do it "
+                    "now with your tools, without asking back, then say in one or two sentences "
+                    "what happened, including anything that didn't work.",
+                },
+                {"role": "user", "content": t["text"]},
+            ]
+            try:
+                text, pending = ultron_brain.reply("startup", fairy.apply_persona(messages))
+                text = ultron_brain.persona(text)
+            except Exception as exc:  # noqa: BLE001 -- the next task still gets its turn
+                logger.warning("Startup task failed", exc_info=True)
+                text, pending = f"하지 못했습니다 ({exc}).", False
+            if pending:  # a risky step: never done without the user's yes
+                ultron_brain._DRAFTS.pop("startup", None)
+                text += " 확인이 필요한 일이라 실행하지 않았습니다. 직접 다시 시켜 주십시오."
+            fairy_live.publish("reply", text)
+            push_event("startup", f"PC 시작 작업: {text}")
+            _telegram(f"🖥 PC 시작 작업: {t['text']}\n{text}")
+    finally:
+        _STARTUP_RUN.release()
 
 
 def _warm_vision() -> None:
@@ -689,6 +810,27 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     (f"%{key}%",),
                 ).rowcount
         return f"Cancelled {n} reminder(s)." if n else "No matching reminder."
+
+    if name == "add_startup_task":
+        if not STARTUP_SAID.search(said or ""):
+            return "Only register a startup task when the user asks for one in this message."
+        return add_startup_task(str(args.get("task", "")))
+
+    if name == "list_startup_tasks":
+        return {"startup_tasks": startup_tasks()}
+
+    if name == "cancel_startup_task":
+        key = str(args.get("id_or_text", "")).strip().lower()
+        have = startup_tasks()
+        keep = [
+            t
+            for t in have
+            if not key
+            or not (str(t["id"]) == key if key.isdigit() else key in t["text"].lower())
+        ]
+        _kv("startup_tasks", json.dumps(keep, ensure_ascii=False))
+        n = len(have) - len(keep)
+        return f"Cancelled {n} startup task(s)." if n else "No matching startup task."
 
     if name == "calendar_events":
         return _untrusted(

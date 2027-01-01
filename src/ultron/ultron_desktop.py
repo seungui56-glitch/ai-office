@@ -57,6 +57,7 @@ APPROVED_KEY = (
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 )
 STARTUP_NAME = "Fairy"
+LOGIN_FLAG = "--login"  # started by Windows at login, not by hand
 IS_WIN = sys.platform == "win32"
 AUTOSTART = (
     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -429,7 +430,7 @@ def set_autostart(on: bool) -> None:
 
 def _startup_command() -> str:
     exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-    return f'"{exe}" -m ultron.ultron_desktop'
+    return f'"{exe}" -m ultron.ultron_desktop {LOGIN_FLAG}'
 
 
 def _drop_value(key, name: str) -> None:  # noqa: ANN001
@@ -1702,6 +1703,11 @@ class UltronApp:
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
         self.mouth.say("Ultron online.")
+        if LOGIN_FLAG in sys.argv:
+            try:
+                httpx.post(f"{API}/v1/fairy/startup/run", timeout=10).raise_for_status()
+            except Exception:
+                log.warning("Couldn't start the startup tasks", exc_info=True)
 
     def run(self) -> None:
         import pystray
@@ -1739,6 +1745,7 @@ def watchdog() -> None:
         )
         if rc == 0:
             return
+        args = [a for a in args if a != LOGIN_FLAG]  # the startup tasks run once, not again
         now = time.time()
         crashes = [t for t in crashes if now - t < 300] + [now]
         log.error("Ultron desktop exited with code %#x; restarting", rc & 0xFFFFFFFF)

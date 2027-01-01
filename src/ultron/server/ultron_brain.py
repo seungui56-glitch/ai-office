@@ -637,6 +637,8 @@ _GUARD_DESKTOP = (
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
+    "work you do by yourself each time the PC is turned on (add_startup_task, list_startup_tasks, "
+    "cancel_startup_task: never say you can't do something at startup), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
@@ -1919,6 +1921,10 @@ def _own_app(conv: str, said: str) -> str | None:
         return None
     if _claude_app():  # it reads the program's window itself, and does the whole request
         return None
+    from ultron.server import assistant_tools
+
+    if when := assistant_tools.STARTUP_SAID.match(said.strip()):  # for later, not now
+        return _run_tool(conv, "add_startup_task", {"task": said.strip()[when.end() :]}, said)
     try:
         from ultron import fairy
 
@@ -3763,6 +3769,19 @@ def fairy_live_stream(request: Request, after: int = 0) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@ultron_router.post("/v1/fairy/startup/run")
+def fairy_startup_run(request: Request) -> dict[str, Any]:
+    """The desktop app, just started by Windows: do the user's startup tasks."""
+    _check(request)
+    _local_only(request)
+    from ultron.server import assistant_tools
+
+    threading.Thread(
+        target=assistant_tools.run_startup_tasks, name="fairy-startup", daemon=True
+    ).start()
+    return {"tasks": len(assistant_tools.startup_tasks())}
 
 
 class _ClaudeUse(BaseModel):

@@ -43,7 +43,7 @@ def test_first_start_registers_it_even_if_disabled_before(reg):
     reg[d.APPROVED_KEY]["Fairy"] = b"\x03" + b"\x00" * 11
     d.ensure_autostart()
     assert list(reg[d.RUN_KEY]) == ["Fairy"]  # never twice
-    assert reg[d.RUN_KEY]["Fairy"].endswith("-m ultron.ultron_desktop")
+    assert reg[d.RUN_KEY]["Fairy"].endswith("-m ultron.ultron_desktop --login")
     assert d.autostart_on() and d.load_settings()["autostart"] is True
 
 
