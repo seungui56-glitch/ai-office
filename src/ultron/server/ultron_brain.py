@@ -726,6 +726,10 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
+    from ultron.server import ext_tools
+
+    if ext_tools.enabled():
+        modules.append(ext_tools)
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -3843,6 +3847,35 @@ def fairy_startup_run(request: Request) -> dict[str, Any]:
     return {"tasks": len(assistant_tools.startup_tasks())}
 
 
+class _ClaudeUse(BaseModel):
+    on: bool
+
+
+@ultron_router.get("/v1/fairy/windows-mcp")
+def fairy_windows_mcp(request: Request) -> dict[str, Any]:
+    """The outside program Windows-MCP: on or off, and whether it runs."""
+    _check(request)
+    from ultron.server import ext_tools
+
+    return ext_tools.info()
+
+
+@ultron_router.post("/v1/fairy/windows-mcp")
+def fairy_windows_mcp_use(req: _ClaudeUse, request: Request) -> dict[str, Any]:
+    """Switch it on (the first time downloads it) or off. Only from this PC."""
+    _check(request, json_body=True)
+    _local_only(request)
+    from ultron import owner_lock
+    from ultron.server import ext_tools
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
+    if req.on and not ext_tools.available():
+        raise HTTPException(status_code=409, detail="Windows and uv are needed")
+    ext_tools.switch(req.on)
+    return ext_tools.info()
+
+
 def _plans() -> dict[str, Any]:
     from ultron.server import assistant_tools, routine_tools
 
@@ -3881,10 +3914,6 @@ def fairy_plan_done(req: _PlanDone, request: Request) -> dict[str, Any]:
     else:
         raise HTTPException(status_code=404, detail="Unknown list")
     return _plans()
-
-
-class _ClaudeUse(BaseModel):
-    on: bool
 
 
 @ultron_router.get("/v1/fairy/claude")

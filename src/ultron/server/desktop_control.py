@@ -179,6 +179,7 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 _RISKY = re.compile(
     r"\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|"
     r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b"
+    r"|삭제|제거|포맷|초기화|보내기|전송|게시|결제|구매|송금|이체|주문하기"
     r"|^close( tab| window)?$",  # the browser's own Close shuts every tab
     re.I,
 )
@@ -859,7 +860,7 @@ _POINT = (
 )
 
 
-def _locate(win: Any, target: str) -> tuple[int, int] | None:
+def _locate(win: Any, target: str) -> tuple[int, int] | tuple[int, int, str] | None:
     """Screen point of a described target, by sight. Free vision models can't place
     pixels (1-3 of 12 hits) but can read a number: so every clickable control Windows
     knows, named or not, gets a numbered tag on the screenshot ("set of marks") and the
@@ -869,8 +870,13 @@ def _locate(win: Any, target: str) -> tuple[int, int] | None:
 
     from PIL import ImageDraw, ImageFont
 
+    from ultron import claude_app
     from ultron.server import vision_mode
 
+    if claude_app.active():  # it can place pixels, so no tags: works in any program
+        shot = _picture(win)
+        hit = shot and claude_app.point(shot[0], target)
+        return (shot[1][0] + hit[0], shot[1][1] + hit[1], hit[2]) if hit else None
     marks = [
         e for e in _snapshot(win, fresh=True, unnamed=True) if e.type != "Heading"
     ][:150]
@@ -968,6 +974,15 @@ def _spot(
     at = _locate(win, target)
     if at is None:
         return f"I looked but couldn't see “{target}” in {win.Name}."
+    if len(at) == 3:  # also what Windows calls the control there, for the risky-word check
+        x, y, label = at
+        under = [
+            e
+            for e in _snapshot(win)
+            if abs(e.x - x) <= e.w / 2 and abs(e.y - y) <= e.h / 2
+        ]
+        name = min(under, key=lambda e: e.w * e.h).name if under else ""
+        return x, y, label if name in label else f"{label} {name[:60]}".strip()
     return at[0], at[1], next((e.name for e in _snapshot(win) if (e.x, e.y) == at), "")
 
 

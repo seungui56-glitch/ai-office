@@ -145,3 +145,14 @@ def test_claude_does_the_whole_request_itself(monkeypatch):
     assert ultron_brain._own_app("c", said)
     monkeypatch.setenv("ULTRON_PROVIDER", "claude-app")
     assert ultron_brain._own_app("c", said) is None
+
+
+def test_point_scales_back_and_refuses_guesses(monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    img = Image.new("RGB", (3000, 1500))
+    asked = []
+    said = ['```json\n{"x": 100, "y": 50, "label": "최신화"}\n```', '{"x": null}', "", '{"x": 9999, "y": 1}']
+    monkeypatch.setattr(claude_app, "see", lambda b64, q: asked.append(q) or said.pop(0))
+    assert claude_app.point(img, "최신화 버튼") == (200, 100, "최신화")
+    assert "1500x750" in asked[0]
+    assert [claude_app.point(img, "x") for _ in range(3)] == [None] * 3

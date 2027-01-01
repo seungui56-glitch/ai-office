@@ -18,6 +18,7 @@ import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { ClaudeLogin } from '../components/ClaudeLogin';
 import { Plans } from '../components/Plans';
+import { WindowsMcp } from '../components/WindowsMcp';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
@@ -2465,6 +2466,7 @@ export function UltronPage() {
 
             <ClaudeLogin />
             <Plans />
+            <WindowsMcp />
 
             <fieldset>
               <legend>Theme</legend>
