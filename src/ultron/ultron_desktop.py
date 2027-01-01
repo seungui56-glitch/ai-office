@@ -53,6 +53,10 @@ SR = 16000
 CHUNK = 1280  # 80 ms, openWakeWord's frame size
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APPROVED_KEY = (
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+)
+STARTUP_NAME = "Fairy"
 IS_WIN = sys.platform == "win32"
 AUTOSTART = (
     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -65,6 +69,7 @@ log = logging.getLogger("ultron.desktop")
 _DEFAULTS = {
     "listening": True,
     "ollama_autostart": False,
+    "autostart": None,  # None = not set up yet; then what the user chose
     "private_voice": False,
     "mic": "",
     "voice": "",  # "" = Ultron voice
@@ -408,30 +413,71 @@ def set_autostart(on: bool) -> None:
         return
     import winreg
 
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+    hkcu = winreg.HKEY_CURRENT_USER
+    with winreg.CreateKey(hkcu, RUN_KEY) as k:
         if on:
-            exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-            winreg.SetValueEx(
-                k, "Ultron", 0, winreg.REG_SZ, f'"{exe}" -m ultron.ultron_desktop'
-            )
+            winreg.SetValueEx(k, STARTUP_NAME, 0, winreg.REG_SZ, _startup_command())
         else:
-            try:
-                winreg.DeleteValue(k, "Ultron")
-            except FileNotFoundError:
-                pass
+            _drop_value(k, STARTUP_NAME)
+        _drop_value(k, "Ultron")  # its name before: never start twice
+    if on:  # Task Manager's own switch: "disabled" there wins over the entry above
+        with winreg.CreateKey(hkcu, APPROVED_KEY) as k:
+            winreg.SetValueEx(
+                k, STARTUP_NAME, 0, winreg.REG_BINARY, b"\x02" + b"\x00" * 11
+            )
 
 
-def autostart_on() -> bool:
-    if not IS_WIN:
-        return AUTOSTART.is_file()
+def _startup_command() -> str:
+    exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+    return f'"{exe}" -m ultron.ultron_desktop'
+
+
+def _drop_value(key, name: str) -> None:  # noqa: ANN001
     import winreg
 
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, "Ultron")
-            return True
+        winreg.DeleteValue(key, name)
+    except FileNotFoundError:
+        pass
+
+
+def _read_value(path: str, name: str):  # noqa: ANN202
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            return winreg.QueryValueEx(k, name)[0]
     except OSError:
-        return False
+        return None
+
+
+def autostart_on() -> bool:
+    """Will it really start at login? An entry turned off in Task Manager won't."""
+    if not IS_WIN:
+        return AUTOSTART.is_file()
+    for name in (STARTUP_NAME, "Ultron"):
+        if _read_value(RUN_KEY, name):
+            flag = _read_value(APPROVED_KEY, name)
+            return not (flag and flag[0] & 1)  # odd first byte = disabled
+    return False
+
+
+def ensure_autostart() -> None:
+    """Start with Windows unless the user turned it off: set up on the first start, and
+    the entry is renewed if it is gone or Fairy's folder moved. Turned off in the tray
+    menu, or in Task Manager after that, it stays off."""
+    if not IS_WIN:
+        return
+    s = load_settings()
+    try:
+        if s.get("autostart") is None:
+            set_autostart(True)
+            save_settings({**s, "autostart": True})
+            log.info("Added to the Windows startup apps")
+        elif s["autostart"] and _read_value(RUN_KEY, STARTUP_NAME) != _startup_command():
+            set_autostart(True)
+    except OSError:
+        log.warning("Could not add Fairy to the startup apps", exc_info=True)
 
 
 # -- presence ------------------------------------------------------------------------------
@@ -1568,8 +1614,8 @@ class UltronApp:
             ),
             Item("Microphone", pystray.Menu(*mics)),
             Item(
-                "Start with Windows" if IS_WIN else "Start at login",
-                lambda *_: set_autostart(not autostart_on()),
+                "윈도우 시작할 때 켜기" if IS_WIN else "Start at login",
+                lambda *_: self._toggle_autostart(),
                 checked=lambda _i: autostart_on(),
             ),
             Item(
@@ -1591,6 +1637,12 @@ class UltronApp:
             ),
             Item("Fairy 끄기", self.quit),
         )
+
+    def _toggle_autostart(self) -> None:
+        on = not autostart_on()
+        set_autostart(on)
+        self.s["autostart"] = on
+        save_settings(self.s)
 
     def _toggle_ollama(self) -> None:
         """Keep the local model's server running while Ultron runs.
@@ -1738,6 +1790,7 @@ def main() -> None:
     except Exception:
         pass
     load_env()
+    ensure_autostart()
     open_hud()  # always show the window with the orb, also after a restart
     try:
         UltronApp().run()

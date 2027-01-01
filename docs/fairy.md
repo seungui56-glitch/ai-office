@@ -30,6 +30,11 @@ powershell -ExecutionPolicy Bypass -File $HOME\install-fairy.ps1
 한국어로 듣고(`ULTRON_STT_LANGUAGE=ko`), 한국어로 답하고, Fairy 목소리(`ko-KR-SunHiNeural`)로 말합니다.
 호출어는 "페어리"와 "울트론" 둘 다 됩니다.
 
+## 윈도우 시작할 때 켜기
+
+Fairy를 한 번 켜면 시작프로그램에 "Fairy"로 등록됩니다. 끄거나 다시 켜려면 트레이 아이콘을 우클릭해
+"윈도우 시작할 때 켜기"를 누릅니다. 한 번 끄면 계속 꺼져 있습니다.
+
 ## 두뇌: Claude 또는 울트론 로컬 모델
 
 가져오기가 끝나면 묻습니다. 나중에 바꾸려면:
